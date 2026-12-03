@@ -401,6 +401,14 @@ func TestIntegrationProxmox(t *testing.T) {
 	victim := filepath.Join(t.TempDir(), "prod.tfstate")
 	t.Setenv("TF_CLI_ARGS_apply", "-state-out="+victim)
 	t.Setenv("TF_DATA_DIR", filepath.Join(t.TempDir(), "data-dir"))
+	// The provider's version is pinned: the latest one could change its
+	// resources or requests and break this test without a change here.
+	pinned := filepath.Join(t.TempDir(), "pinned")
+	if err := os.MkdirAll(pinned, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(pinned, "versions.tf"), "terraform {\n  required_providers {\n    pve = { source = \"bpg/proxmox\", version = \"= 0.121.0\" }\n  }\n}\n")
+	terraform(t, pinned, "init", "-no-color")
 
 	inst := func(typ string, attrs map[string]any) map[string]any {
 		return map[string]any{"mode": "managed", "type": typ, "name": "x", "instances": []any{map[string]any{"attributes": attrs}}}
@@ -421,7 +429,7 @@ func TestIntegrationProxmox(t *testing.T) {
 	if code, _, stderr := runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath); code != exitError || !strings.Contains(stderr, "-allow-unpinned") {
 		t.Fatalf("scan without a pinned provider: exit %d\n%s", code, stderr)
 	}
-	code, stdout, stderr := runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", "-allow-unpinned")
+	code, stdout, stderr := runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", pinned)
 	if code != exitOrphans {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
@@ -440,7 +448,8 @@ func TestIntegrationProxmox(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Summary.States != 1 {
+	// -state and the pinned root's own (empty) state.
+	if out.Summary.States != 2 {
 		t.Errorf("-state not counted: %d states", out.Summary.States)
 	}
 	var got []string
@@ -468,7 +477,7 @@ func TestIntegrationProxmox(t *testing.T) {
 	if out.Summary.Live != 16 || out.Summary.Managed != 0 || out.Summary.Uncertain != 5 {
 		t.Errorf("summary %+v", out.Summary)
 	}
-	code, stdout, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", "-allow-unpinned", "-proxmox-cluster-states", "-strict")
+	code, stdout, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", "-proxmox-cluster-states", "-strict", pinned)
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil || code != exitOrphans || out.Summary.Managed != 5 || out.Summary.Uncertain != 0 {
 		t.Errorf("with -proxmox-cluster-states: exit %d %+v %v\n%s", code, out.Summary, err, stderr)
 	}
@@ -480,11 +489,6 @@ func TestIntegrationProxmox(t *testing.T) {
 	// version comes from there and import blocks name that provider.
 	t.Setenv("TF_CLI_ARGS_apply", "")
 	t.Setenv("TF_DATA_DIR", "")
-	pinned := filepath.Join(t.TempDir(), "pinned")
-	if err := os.MkdirAll(pinned, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(pinned, "versions.tf"), "terraform {\n  required_providers {\n    pve = { source = \"bpg/proxmox\" }\n  }\n}\n")
 	terraform(t, pinned, "init", "-no-color")
 	code, stdout, stderr = runToolRetry("adopt", "-no-query", "-scan", "proxmox", "-state", statePath, pinned)
 	if code != exitOK || !strings.Contains(stdout, "to = proxmox_virtual_environment_vm.forgotten\n  provider = pve\n  # found with the proxmox provider configured from the environment;\n") {
@@ -495,7 +499,7 @@ func TestIntegrationProxmox(t *testing.T) {
 	mu.Lock()
 	fail["/api2/json/cluster/ha/groups/"] = "500 ha groups have been migrated to rules"
 	mu.Unlock()
-	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", "-allow-unpinned", "-proxmox-cluster-states", "-strict", "-v")
+	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-format", "json", "-proxmox-cluster-states", "-strict", "-v", pinned)
 	if code != exitOrphans || !strings.Contains(stderr, "coverage: complete") || !strings.Contains(stderr, "HA rules instead of HA groups") {
 		t.Errorf("PVE 9 HA groups: exit %d\n%s", code, stderr)
 	}
@@ -504,7 +508,7 @@ func TestIntegrationProxmox(t *testing.T) {
 	fail[""] = "401 invalid token value!"
 	requests = 0
 	mu.Unlock()
-	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-allow-unpinned")
+	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, pinned)
 	mu.Lock()
 	n := requests
 	mu.Unlock()
@@ -520,7 +524,7 @@ func TestIntegrationProxmox(t *testing.T) {
 	fail[""] = "401 authentication failure"
 	requests = 0
 	mu.Unlock()
-	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, "-allow-unpinned")
+	code, _, stderr = runToolRetry("-no-query", "-scan", "proxmox", "-state", statePath, pinned)
 	mu.Lock()
 	n = requests
 	mu.Unlock()

@@ -148,3 +148,15 @@ func TestScopesOfListings(t *testing.T) {
 		t.Fatalf("new scopes %v", added)
 	}
 }
+
+// A listing that does not use a GCP region or zone has them empty: the
+// scope is still valid, without those keys.
+func TestScopesOfListingsEmptyValues(t *testing.T) {
+	got, _, invalid := ScopesOfListings([]Listing{
+		{Complete: true, Scope: map[string]string{"project": "prod", "region": "", "zone": ""}},
+		{Complete: true, Scope: map[string]string{"project": ""}}, // nothing to expect
+	})
+	if invalid != 0 || len(got) != 1 || ScopeText(got[0]) != "project=prod" {
+		t.Fatalf("%v, invalid %d", got, invalid)
+	}
+}

@@ -187,19 +187,29 @@ func ScopesOfListings(listings []Listing) (scopes []map[string]string, truncated
 			continue
 		}
 		skip := len(l.Scope) > maxExpectKeys
+		// An empty value (a GCP region or zone the listing does not use)
+		// is no place to expect: the key is left out, the rest stays.
+		clean := make(map[string]string, len(l.Scope))
 		for k, v := range l.Scope {
 			if skip {
 				break // too many keys: do not walk them all
 			}
-			if !expectKey.MatchString(k) || v == "" || len(v) > maxExpectValue {
+			if !expectKey.MatchString(k) || len(v) > maxExpectValue {
 				skip = true
+				break
+			}
+			if v != "" {
+				clean[k] = v
 			}
 		}
 		if skip {
 			invalid++
 			continue
 		}
-		text := ScopeText(l.Scope)
+		if len(clean) == 0 {
+			continue
+		}
+		text := ScopeText(clean)
 		if seen[text] {
 			continue
 		}
@@ -209,7 +219,7 @@ func ScopesOfListings(listings []Listing) (scopes []map[string]string, truncated
 		}
 		seen[text] = true
 		total += len(text)
-		scopes = append(scopes, maps.Clone(l.Scope))
+		scopes = append(scopes, clean)
 	}
 	return scopes, truncated, invalid
 }

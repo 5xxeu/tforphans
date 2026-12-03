@@ -86,7 +86,12 @@ func (r Resource) Key() string {
 	b.WriteString(strconv.Quote(r.Type))
 	for _, k := range SortedKeys(r.Identity) {
 		if v, ok := Canonical(r.Identity[k]); ok {
-			b.WriteString(" " + strconv.Quote(k) + "=" + strconv.Quote(v))
+			b.WriteString(" " + strconv.Quote(k) + "=")
+			if IsComposite(r.Identity[k]) {
+				// A list is not the string that holds its JSON.
+				b.WriteString("json:")
+			}
+			b.WriteString(strconv.Quote(v))
 		}
 	}
 	return b.String()
@@ -172,6 +177,17 @@ func Canonical(v any) (string, bool) {
 		return string(b), true
 	}
 	return "", false
+}
+
+// IsComposite reports whether v is a list or an object: Canonical writes
+// those as JSON, which a string can hold too, so a comparison of two values
+// also needs them to be of one kind.
+func IsComposite(v any) bool {
+	switch v.(type) {
+	case []any, map[string]any:
+		return true
+	}
+	return false
 }
 
 // SortedKeys returns map keys in a stable order.

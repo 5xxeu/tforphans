@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -297,9 +298,55 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 	// same account under another label, or a copied setup): nothing there
 	// makes a finding here known or a missing one resolved.
 	b.EnvironmentChanged = oldSummary.Environment != currentSummary.Environment
+	oldListings := indexListings(oldSummary.Listings)
+	newListings := indexListings(currentSummary.Listings)
+	// An identity without a location (a GCP project that is empty) says
+	// nothing of where the object is: the same identity in another project
+	// is another object, so it is known only when the listing that found
+	// it has the scope of a listing that found it before.
+	// The scopes of those listings per finding key: a set, so that a
+	// crafted report with many equal findings costs one pass.
+	oldScopes := map[findingKey]map[[sha256.Size]byte]bool{}
+	// A listing's scope is reduced once to a fixed-size digest: the findings
+	// of a listing share it, and a large scope in a crafted report costs one
+	// pass, not one per finding.
+	scopeDigest := func(cache map[[2]string][sha256.Size]byte, idx map[[2]string]Listing, key [2]string) ([sha256.Size]byte, bool) {
+		if d, ok := cache[key]; ok {
+			return d, true
+		}
+		sc := idx[key].Scope
+		if len(sc) == 0 {
+			return [sha256.Size]byte{}, false
+		}
+		d := sha256.Sum256([]byte(ScopeText(sc)))
+		cache[key] = d
+		return d, true
+	}
+	oldDigests := map[[2]string][sha256.Size]byte{}
+	newDigests := map[[2]string][sha256.Size]byte{}
+	for _, r := range old {
+		k, ok := keyFinding(r)
+		if !ok || !state.UnknownLocation(r.Identity) {
+			continue
+		}
+		if d, ok := scopeDigest(oldDigests, oldListings, [2]string{r.Source, r.ListAddress}); ok {
+			if oldScopes[k] == nil {
+				oldScopes[k] = map[[sha256.Size]byte]bool{}
+			}
+			oldScopes[k][d] = true
+		}
+	}
+	sameLocation := func(r model.Resource) bool {
+		if !state.UnknownLocation(r.Identity) {
+			return true
+		}
+		k, _ := keyFinding(r)
+		d, ok := scopeDigest(newDigests, newListings, [2]string{r.Source, r.ListAddress})
+		return ok && oldScopes[k][d]
+	}
 	for i, r := range current {
 		r.Baseline = "new"
-		if !b.EnvironmentChanged && before.contains(r) {
+		if !b.EnvironmentChanged && before.contains(r) && sameLocation(r) {
 			r.Baseline = "known"
 			b.Known++
 		} else {
@@ -308,8 +355,6 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 		marked[i] = r
 	}
 	targets := targetsBySource(current, seen)
-	oldListings := indexListings(oldSummary.Listings)
-	newListings := indexListings(currentSummary.Listings)
 	for _, r := range old {
 		if b.EnvironmentChanged {
 			b.UnverifiedFindings = append(b.UnverifiedFindings, unverifiedFinding(r, environmentChanged, "environment_changed"))

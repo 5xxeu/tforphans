@@ -624,16 +624,22 @@ func ConfigImports(dir string) ([]Import, error) {
 	p := hclparse.NewParser()
 	for _, e := range entries {
 		var f *hcl.File
+		var diags hcl.Diagnostics
 		path := filepath.Join(dir, e.Name())
 		switch {
 		case e.IsDir() || IgnoredFile(e.Name()):
 			continue
 		case strings.HasSuffix(e.Name(), ".tf"):
-			f, _ = p.ParseHCLFile(path)
+			f, diags = p.ParseHCLFile(path)
 		case strings.HasSuffix(e.Name(), ".tf.json"):
-			f, _ = p.ParseJSONFile(path)
+			f, diags = p.ParseJSONFile(path)
 		}
-		// Files that do not parse are left for terraform to report.
+		// A file that does not parse may hold imports: adopt would write a
+		// second block for an object it imports. Syntax is terraform's to
+		// report, this only refuses to guess.
+		if diags.HasErrors() {
+			return nil, fmt.Errorf("%q: cannot be parsed, so adopt cannot tell which imports it holds: fix it first (terraform validate shows why)", path)
+		}
 		if f == nil {
 			continue
 		}

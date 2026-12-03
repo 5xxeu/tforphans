@@ -246,12 +246,12 @@ func configValues(v any) ([]string, error) {
 	case []any:
 		out := make([]string, 0, len(t))
 		for _, e := range t {
+			if _, nested := e.([]any); nested {
+				return nil, errors.New("lists of lists are not flags")
+			}
 			vals, err := configValues(e)
 			if err != nil {
 				return nil, err
-			}
-			if len(vals) != 1 || slices.ContainsFunc(t, func(e any) bool { _, ok := e.([]any); return ok }) {
-				return nil, errors.New("lists of lists are not flags")
 			}
 			out = append(out, vals...)
 		}

@@ -183,3 +183,15 @@ func TestJoinScopeChain(t *testing.T) {
 		t.Error("JoinScope changed a scope")
 	}
 }
+
+func TestKeyKeepsCompositeApartFromItsJSONString(t *testing.T) {
+	list := Resource{Type: "t", Identity: map[string]any{"ids": []any{"x"}}}
+	str := Resource{Type: "t", Identity: map[string]any{"ids": `["x"]`}}
+	if list.Key() == str.Key() {
+		t.Fatalf("a list and its JSON string have one key: %s", list.Key())
+	}
+	obj, _ := Canonical(map[string]any{"a": "b"})
+	if !IsComposite(map[string]any{"a": "b"}) || IsComposite(obj) {
+		t.Fatal("IsComposite")
+	}
+}
