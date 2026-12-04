@@ -620,7 +620,7 @@ func TestExpectFromBaselineInvalidScope(t *testing.T) {
 	}
 	listings := []report.Listing{
 		{Source: "list.aws", Address: "list.aws_instance.a", Type: "aws_instance", Complete: true, Scope: map[string]string{"account_id": "1"}},
-		{Source: "list.aws", Address: "list.aws_instance.b", Type: "aws_instance", Complete: true, Scope: map[string]string{"account_id": ""}},
+		{Source: "list.aws", Address: "list.aws_instance.b", Type: "aws_instance", Complete: true, Scope: map[string]string{"Bad Key": "x"}},
 	}
 	saveReportTest(t, "old.json", nil, report.Summary{Listings: listings})
 	_, out, stderr := runReportTest(t, "-no-config", "-no-query", "-state", "empty.tfstate", "-plugin", `printf '%s\n' '{"done":true}'`, "-baseline", "old.json", "-format", "json", "-expect-from-baseline")

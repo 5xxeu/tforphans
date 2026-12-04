@@ -357,3 +357,21 @@ func TestSourceTimeoutDefault(t *testing.T) {
 		t.Errorf("shorter: %v, %v", o, err)
 	}
 }
+
+func TestConfigValuesLinear(t *testing.T) {
+	big := make([]any, 300000)
+	for i := range big {
+		big[i] = "x"
+	}
+	start := time.Now()
+	vals, err := configValues(big)
+	if err != nil || len(vals) != len(big) {
+		t.Fatalf("%d values, %v", len(vals), err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("a list of %d values took %s", len(big), d)
+	}
+	if _, err := configValues([]any{"a", []any{"b"}}); err == nil {
+		t.Fatal("a list of lists is accepted")
+	}
+}

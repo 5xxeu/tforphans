@@ -916,7 +916,8 @@ func compare(r model.Resource, in *Instance) (ok, verified bool, why string, mis
 			missing = append(missing, k)
 			continue
 		}
-		if got != w {
+		// A list or object never equals a string that holds its JSON.
+		if got != w || model.IsComposite(src[k]) != model.IsComposite(want) {
 			// Identities are never sensitive; attributes may be, and only
 			// a sensitive id is known here, so their values stay unsaid.
 			if !strict {

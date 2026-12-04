@@ -809,3 +809,26 @@ func TestMatchMissingRequiredKey(t *testing.T) {
 		t.Errorf("matched without its name: %+v", m)
 	}
 }
+
+// A list or object in an identity is not the string that holds its JSON,
+// whichever side has which.
+func TestManagedCompositeIsNotItsJSONString(t *testing.T) {
+	for name, c := range map[string]struct{ live, inState any }{
+		"list live, string in state": {[]any{"x"}, `["x"]`},
+		"string live, list in state": {`["x"]`, []any{"x"}},
+		"object live, string state":  {map[string]any{"n": "x"}, `{"n":"x"}`},
+	} {
+		ix := NewIndex()
+		ix.Add([]Instance{{Type: "t", Address: "t.a", Identity: map[string]any{"sel": c.inState, "id": "1"}}})
+		r := model.Resource{Type: "t", RequiredKeys: []string{"sel", "id"}, Identity: map[string]any{"sel": c.live, "id": "1"}}
+		if _, ok := ix.Managed(r); ok {
+			t.Errorf("%s: matched", name)
+		}
+	}
+	ix := NewIndex()
+	ix.Add([]Instance{{Type: "t", Address: "t.a", Identity: map[string]any{"sel": []any{"x"}, "id": "1"}}})
+	r := model.Resource{Type: "t", RequiredKeys: []string{"sel", "id"}, Identity: map[string]any{"sel": []any{"x"}, "id": "1"}}
+	if _, ok := ix.Managed(r); !ok {
+		t.Error("equal lists did not match")
+	}
+}

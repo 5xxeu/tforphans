@@ -414,7 +414,7 @@ func conclude(o *options, idx *state.Index, live []model.Resource, previous *rep
 			if invalid > 0 {
 				// Same reasoning: a scope that cannot be written as an
 				// expectation cannot be shown missing either.
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("-expect-from-baseline: %d listings of the baseline have a scope that cannot be expected (an empty or over-long value, a malformed key, or too many keys): they are not expected", invalid))
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("-expect-from-baseline: %d listings of the baseline have a scope that cannot be expected (an over-long value, a malformed key, or too many keys): they are not expected", invalid))
 			}
 			if len(from) == 0 {
 				sum.Notes = append(sum.Notes, "-expect-from-baseline: no listing of the baseline checked a scope to the end, so nothing is expected (sources that do not say where they look have none)")

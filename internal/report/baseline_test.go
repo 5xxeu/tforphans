@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -425,5 +427,68 @@ func TestFindingIndexPairs(t *testing.T) {
 	old := indexFindings([]model.Resource{mk("registry.terraform.io/acme/p", "")})
 	if !old.contains(mk("registry.terraform.io/acme/p", "b:2")) || old.contains(mk("registry.terraform.io/acme/q", "b:2")) {
 		t.Error("old baseline")
+	}
+}
+
+// An identity with an empty project is the same only where the listing that
+// found it has the same scope: the same name in another project is new.
+func TestBaselineKnownNeedsSameScopeForUnknownLocation(t *testing.T) {
+	r := model.Resource{Type: "google_compute_instance", Identity: map[string]any{"name": "node", "zone": "z1", "project": ""}, Source: "root", ListAddress: "list.x.a"}
+	sum := func(project string) Summary {
+		return Summary{Listings: []Listing{{Source: "root", Address: "list.x.a", Type: "google_compute_instance", Complete: true, Fingerprint: "f", Scope: map[string]string{"project": project}}}}
+	}
+	_, res := Compare([]model.Resource{r}, []model.Resource{r}, sum("a"), sum("a"))
+	if res.Known != 1 || res.New != 0 {
+		t.Errorf("same project: %+v", res)
+	}
+	_, res = Compare([]model.Resource{r}, []model.Resource{r}, sum("a"), sum("b"))
+	if res.Known != 0 || res.New != 1 {
+		t.Errorf("another project counted as known: %+v", res)
+	}
+	_, res = Compare([]model.Resource{r}, []model.Resource{r}, Summary{}, sum("a"))
+	if res.Known != 0 || res.New != 1 {
+		t.Errorf("no scope in the baseline: %+v", res)
+	}
+}
+
+// Many findings of one listing share its scope text: a large scope in a
+// crafted report is not copied per finding.
+func TestBaselineScopeTextIsShared(t *testing.T) {
+	const n = 5000
+	scope := map[string]string{"project": strings.Repeat("p", 64<<10)}
+	l := Listing{Source: "root", Address: "list.x.a", Type: "t", Complete: true, Fingerprint: "f", Scope: scope}
+	sum := Summary{Listings: []Listing{l}}
+	rs := make([]model.Resource, n)
+	for i := range rs {
+		rs[i] = model.Resource{Type: "t", Identity: map[string]any{"name": strconv.Itoa(i), "project": ""}, Source: "root", ListAddress: "list.x.a"}
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, res := Compare(rs, rs, sum, sum)
+	runtime.ReadMemStats(&after)
+	if res.Known != n {
+		t.Fatalf("known %d, want %d", res.Known, n)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 64<<20 {
+		t.Errorf("%d findings allocated %d MiB: the scope text is copied per finding", n, used>>20)
+	}
+}
+
+// A large scope is read once per listing, not once per finding.
+func TestBaselineScopeIsReadOncePerListing(t *testing.T) {
+	const n = 1000
+	scope := map[string]string{"project": strings.Repeat("p", 4<<20)}
+	sum := Summary{Listings: []Listing{{Source: "root", Address: "list.x.a", Type: "t", Complete: true, Fingerprint: "f", Scope: scope}}}
+	rs := make([]model.Resource, n)
+	for i := range rs {
+		rs[i] = model.Resource{Type: "t", Identity: map[string]any{"name": strconv.Itoa(i), "project": ""}, Source: "root", ListAddress: "list.x.a"}
+	}
+	start := time.Now()
+	_, res := Compare(rs, rs, sum, sum)
+	if res.Known != n {
+		t.Fatalf("known %d, want %d", res.Known, n)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("%d findings took %s: the scope is read per finding", n, d)
 	}
 }

@@ -197,8 +197,17 @@ vault_policy.list vault_policy provider=vault.other id= identity=map[ids:["x",2]
  vault_policy provider= id=ci identity=map[]
  vault_mount provider= id=kv identity=map[]
 vault_policy.ci vault_policy provider= id=ci identity=map[]`
-	if strings.Join(lines, "\n") != want {
-		t.Errorf("got:\n%s", strings.Join(lines, "\n"))
+	if got := strings.Join(lines, "\n"); got != want {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A file that does not parse may hold imports: refused, not guessed.
+func TestConfigImportsSyntaxError(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "broken.tf"), []byte("import {\n  to = aws_instance.web\n  id = \n"), 0o644)
+	if _, err := ConfigImports(dir); err == nil || !strings.Contains(err.Error(), "broken.tf") {
+		t.Fatalf("err %v", err)
 	}
 }
 

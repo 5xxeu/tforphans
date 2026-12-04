@@ -520,7 +520,7 @@ func initRootCache(ctx context.Context, r *tf.Runner, a Adapter, versionRoot str
 	if cache && os.Getenv("TF_PLUGIN_CACHE_DIR") == "" {
 		if cache, err := os.UserCacheDir(); err == nil {
 			cache = filepath.Join(cache, "tforphans", "plugins")
-			if err := os.MkdirAll(cache, 0o755); err == nil {
+			if err := os.MkdirAll(cache, 0o700); err == nil {
 				r.Env = append(r.Env, "TF_PLUGIN_CACHE_DIR="+cache)
 			}
 		}
