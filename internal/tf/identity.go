@@ -227,7 +227,7 @@ func SelectedWorkspace(dir string) string {
 	if workspace := os.Getenv("TF_WORKSPACE"); workspace != "" {
 		return workspace
 	}
-	if data, err := os.ReadFile(filepath.Join(DataDir(dir), "environment")); err == nil {
+	if data, err := ReadFile(filepath.Join(DataDir(dir), "environment")); err == nil {
 		if workspace := strings.TrimSpace(string(data)); workspace != "" {
 			return workspace
 		}

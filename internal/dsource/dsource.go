@@ -545,7 +545,7 @@ func VersionRoot(roots []string, provider string) string {
 // comment) does not count.
 func lockEntry(root, provider string) ([]byte, error) {
 	path := filepath.Join(root, ".terraform.lock.hcl")
-	src, err := os.ReadFile(path)
+	src, err := tf.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

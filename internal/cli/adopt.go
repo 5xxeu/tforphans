@@ -34,7 +34,7 @@ func hasImport(r model.Resource, imports []tf.Import, target string) bool {
 		if im.ID != "" && im.ID == r.ImportID {
 			return true
 		}
-		if im.Identity != nil && r.ImportID == "" && identityEqual(r.Identity, im.Identity) {
+		if im.Identity != nil && r.ImportID == "" && identityEqual(r.Identity, im.Identity, im.IdentityComposite) {
 			return true
 		}
 	}
@@ -50,14 +50,15 @@ func providerConfig(ref, typ string) string {
 	return ref
 }
 
-func identityEqual(live map[string]any, literal map[string]string) bool {
+func identityEqual(live map[string]any, literal map[string]string, composite map[string]bool) bool {
 	n := 0
 	for k, v := range live {
 		c, ok := model.Canonical(v)
 		if !ok {
 			continue
 		}
-		if literal[k] != c {
+		// A list and a string holding its JSON have one Canonical form.
+		if literal[k] != c || model.IsComposite(v) != composite[k] {
 			return false
 		}
 		n++

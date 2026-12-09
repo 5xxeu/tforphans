@@ -143,7 +143,7 @@ type Parent struct {
 // Other expressions are not followed.
 func terragruntIncludes(dir string) (dirs []string, nearest bool) {
 	name := filepath.Join(dir, "terragrunt.hcl")
-	src, err := os.ReadFile(name)
+	src, err := ReadFile(name)
 	if err != nil {
 		return nil, false
 	}
@@ -258,9 +258,9 @@ func isRoot(dir string) (ok bool, unsure string, err error) {
 		case e.IsDir() || IgnoredFile(name):
 			continue
 		case strings.HasSuffix(name, ".tf"):
-			f, diags = p.ParseHCLFile(filepath.Join(dir, name))
+			f, diags = ParseFile(p, filepath.Join(dir, name))
 		case strings.HasSuffix(name, ".tf.json"):
-			f, diags = p.ParseJSONFile(filepath.Join(dir, name))
+			f, diags = ParseFile(p, filepath.Join(dir, name))
 		default:
 			continue
 		}
@@ -478,7 +478,7 @@ func UserLists(dir string) (map[string]UserList, error) {
 		if name := filepath.Base(path); strings.HasPrefix(name, "zz_tforphans_") || IgnoredFile(name) {
 			continue
 		}
-		f, diags := p.ParseHCLFile(path)
+		f, diags := ParseFile(p, path)
 		if diags.HasErrors() {
 			return nil, fmt.Errorf("%s: %s", path, diags.Error())
 		}
@@ -605,11 +605,15 @@ type Import struct {
 	// Identity values are in model.Canonical form.
 	ID       string
 	Identity map[string]string
+	// IdentityComposite names the Identity values that are lists or objects
+	// (Canonical writes those as JSON, which a string can hold too).
+	IdentityComposite map[string]bool
 }
 
 var (
-	importSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "import"}}}
-	importAttrs  = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "to"}, {Name: "id"}, {Name: "identity"}, {Name: "provider"}}}
+	importSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "import"}, {Type: "resource", LabelNames: []string{"type", "name"}}}}
+	importAttrs  = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "to"}, {Name: "id"}, {Name: "identity"}, {Name: "provider"}, {Name: "for_each"}}}
+	providerAttr = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "provider"}}}
 )
 
 // ConfigImports returns the import blocks in the module's .tf and .tf.json
@@ -621,6 +625,7 @@ func ConfigImports(dir string) ([]Import, error) {
 		return nil, err
 	}
 	var out []Import
+	resourceProvider := map[string]string{} // "type.name" to the provider argument
 	p := hclparse.NewParser()
 	for _, e := range entries {
 		var f *hcl.File
@@ -630,9 +635,9 @@ func ConfigImports(dir string) ([]Import, error) {
 		case e.IsDir() || IgnoredFile(e.Name()):
 			continue
 		case strings.HasSuffix(e.Name(), ".tf"):
-			f, diags = p.ParseHCLFile(path)
+			f, diags = ParseFile(p, path)
 		case strings.HasSuffix(e.Name(), ".tf.json"):
-			f, diags = p.ParseJSONFile(path)
+			f, diags = ParseFile(p, path)
 		}
 		// A file that does not parse may hold imports: adopt would write a
 		// second block for an object it imports. Syntax is terraform's to
@@ -645,6 +650,12 @@ func ConfigImports(dir string) ([]Import, error) {
 		}
 		content, _, _ := f.Body.PartialContent(importSchema)
 		for _, b := range content.Blocks {
+			if b.Type == "resource" {
+				if a, ok := mustContent(b.Body, providerAttr).Attributes["provider"]; ok {
+					resourceProvider[b.Labels[0]+"."+b.Labels[1]] = providerRef(a.Expr)
+				}
+				continue
+			}
 			attrs, _, _ := b.Body.PartialContent(importAttrs)
 			to, ok := attrs.Attributes["to"]
 			if !ok {
@@ -667,12 +678,38 @@ func ConfigImports(dir string) ([]Import, error) {
 				}
 			}
 			if a, ok := attrs.Attributes["identity"]; ok {
-				im.Identity = literalMap(a.Expr)
+				im.Identity, im.IdentityComposite = literalMap(a.Expr)
+			}
+			if a, ok := attrs.Attributes["for_each"]; ok && emptyForEach(a.Expr) {
+				// No instance: the block imports nothing. It still holds its
+				// address, a second block for it is a duplicate.
+				im.ID, im.Identity, im.IdentityComposite = "", nil, nil
 			}
 			out = append(out, im)
 		}
 	}
+	// An import block without provider uses the one of its resource.
+	for i := range out {
+		if out[i].Provider == "" && out[i].To != "" {
+			out[i].Provider = resourceProvider[out[i].To]
+		}
+	}
 	return out, nil
+}
+
+func mustContent(b hcl.Body, schema *hcl.BodySchema) *hcl.BodyContent {
+	c, _, _ := b.PartialContent(schema)
+	return c
+}
+
+// emptyForEach reports whether a for_each expression is a known, empty
+// collection or object. One that cannot be evaluated is not empty.
+func emptyForEach(expr hcl.Expression) bool {
+	v, diags := expr.Value(nil)
+	if diags.HasErrors() || !v.IsKnown() || v.IsNull() || !v.CanIterateElements() {
+		return false
+	}
+	return v.LengthInt() == 0
 }
 
 // ident matches a Terraform identifier.
@@ -763,31 +800,33 @@ func providerRef(expr hcl.Expression) string {
 // literalMap returns an object of literal values, each in model.Canonical
 // form (lists and objects as compact JSON), nil when the expression is not
 // a wholly known object.
-func literalMap(expr hcl.Expression) map[string]string {
+func literalMap(expr hcl.Expression) (map[string]string, map[string]bool) {
 	v, diags := expr.Value(nil)
 	if diags.HasErrors() || !v.IsWhollyKnown() || v.IsNull() || !(v.Type().IsObjectType() || v.Type().IsMapType()) {
-		return nil
+		return nil, nil
 	}
 	out := map[string]string{}
+	composite := map[string]bool{}
 	for k, el := range v.AsValueMap() {
 		if el.IsNull() {
 			continue
 		}
 		raw, err := ctyjson.Marshal(el, el.Type())
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 		var val any
 		if err := model.DecodeJSON(raw, &val); err != nil {
-			return nil
+			return nil, nil
 		}
 		c, ok := model.Canonical(val)
 		if !ok {
-			return nil
+			return nil, nil
 		}
 		out[k] = c
+		composite[k] = model.IsComposite(val)
 	}
-	return out
+	return out, composite
 }
 
 var (
@@ -825,9 +864,9 @@ func ProviderConfigs(dir string) (map[string]string, error) {
 		path := filepath.Join(dir, name)
 		var f *hcl.File
 		if strings.HasSuffix(name, ".tf") {
-			f, _ = p.ParseHCLFile(path)
+			f, _ = ParseFile(p, path)
 		} else {
-			f, _ = p.ParseJSONFile(path)
+			f, _ = ParseFile(p, path)
 		}
 		if f == nil {
 			continue
@@ -939,7 +978,7 @@ func TerragruntKind(dir string) (int, error) {
 	if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
 		return TerragruntNone, nil
 	}
-	src, err := os.ReadFile(name)
+	src, err := ReadFile(name)
 	if err != nil {
 		return TerragruntNone, fmt.Errorf("terragrunt.hcl could not be read: %w", err)
 	}

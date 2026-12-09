@@ -45,7 +45,7 @@ func inspectInitRoot(dir string) (initRoot, error) {
 		providers[source] = p
 	}
 	lock := filepath.Join(dir, ".terraform.lock.hcl")
-	if raw, err := os.ReadFile(lock); err == nil {
+	if raw, err := tf.ReadFile(lock); err == nil {
 		f, diags := hclparse.NewParser().ParseHCL(raw, lock)
 		if diags.HasErrors() {
 			return out, fmt.Errorf("%s: provider lock file could not be parsed", dir)
@@ -88,9 +88,9 @@ func inspectInitRoot(dir string) (initRoot, error) {
 		var diags hcl.Diagnostics
 		switch {
 		case strings.HasSuffix(name, ".tf"):
-			f, diags = parser.ParseHCLFile(filepath.Join(dir, name))
+			f, diags = tf.ParseFile(parser, filepath.Join(dir, name))
 		case strings.HasSuffix(name, ".tf.json"):
-			f, diags = parser.ParseJSONFile(filepath.Join(dir, name))
+			f, diags = tf.ParseFile(parser, filepath.Join(dir, name))
 		default:
 			continue
 		}

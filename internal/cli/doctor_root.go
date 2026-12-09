@@ -95,7 +95,7 @@ func (d *doctorReport) root(ctx context.Context, o *options, root string, query 
 		d.add("root.initialized", "ok", "Terraform data directory exists (provider schemas and state access are checked separately)", root, "")
 	}
 	lockPath := filepath.Join(root, ".terraform.lock.hcl")
-	if raw, err := os.ReadFile(lockPath); err == nil {
+	if raw, err := tf.ReadFile(lockPath); err == nil {
 		_, diags := hclparse.NewParser().ParseHCL(raw, lockPath)
 		if diags.HasErrors() {
 			d.add("root.lock", "failed", "provider lock file is invalid", root, "terraform -chdir="+shellQuote(root)+" providers lock")
