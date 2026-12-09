@@ -820,12 +820,29 @@ func buildPlan(s *schema, a Adapter, opt Options) plan {
 		}
 		p.ds[t] = ds
 		scoped := false
+		var needed []string // scope arguments the data source requires
+		for i := range a.Scopes {
+			if at, ok := attrs[a.Scopes[i].Arg]; ok && at.Required {
+				needed = append(needed, a.Scopes[i].Arg)
+			}
+		}
 		for i := range a.Scopes {
 			sc := &a.Scopes[i]
 			if at, ok := attrs[sc.Arg]; ok && (at.Required || at.Optional) {
+				// A block sets only its own scope argument: with another
+				// required scope argument missing, terraform rejects the
+				// whole configuration, not just this block.
+				if slices.ContainsFunc(needed, func(n string) bool { return n != sc.Arg }) {
+					continue
+				}
 				p.listings = append(p.listings, listing{resourceType: t, scope: sc})
 				scoped = true
 			}
+		}
+		if !scoped && len(needed) > 0 {
+			delete(p.ds, t)
+			p.skipped = append(p.skipped, tf.Skip{ReasonDetails: model.Reason("missing_argument", needed...), Type: t, Reason: ds + " requires " + strings.Join(needed, ", ")})
+			continue
 		}
 		if !scoped {
 			p.listings = append(p.listings, listing{resourceType: t})

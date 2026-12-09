@@ -193,6 +193,18 @@ func TestOwnershipExcludedProviders(t *testing.T) {
 	}
 }
 
+func TestOwnershipScopeRelativeID(t *testing.T) {
+	a := ownershipInstance("cloudflare_zone_setting.a", nil)
+	a.Type = "cloudflare_zone_setting"
+	b := a
+	b.Address = "cloudflare_zone_setting.b"
+	ix := NewIndex()
+	ix.AddSnapshots([]Snapshot{ownershipSnapshot("a", "a", 1, a, b), ownershipSnapshot("b", "b", 1, a)})
+	if own, within := ix.Duplicates(); len(own)+len(within) != 0 {
+		t.Fatalf("zone setting ids repeat per zone: %+v %+v", own, within)
+	}
+}
+
 func TestOwnershipRefresh(t *testing.T) {
 	refresh, err := ParseShowSnapshot([]byte(`{"prior_state":{"values":{"root_module":{"resources":[
 	{"mode":"managed","type":"google_compute_disk","address":"google_compute_disk.a","provider_name":"registry.terraform.io/hashicorp/google","identity":{"id":"disk"}}]}}}}`), "root (workspace prod)")

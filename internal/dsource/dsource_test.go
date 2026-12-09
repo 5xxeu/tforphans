@@ -23,7 +23,9 @@ const schemaJSON = `{"provider_schemas": {"registry.terraform.io/cloudflare/clou
     "cloudflare_ruleset": {"block": {"attributes": {"id": {}, "zone_id": {}, "account_id": {}}}},
     "cloudflare_bot_management": {"block": {"attributes": {"zone_id": {}}}},
     "cloudflare_image": {"block": {"attributes": {"account_id": {}}}},
-    "cloudflare_list_item": {"block": {"attributes": {"account_id": {}, "list_id": {}}}}
+    "cloudflare_list_item": {"block": {"attributes": {"account_id": {}, "list_id": {}}}},
+    "cloudflare_worker_domain": {"block": {"attributes": {"id": {}, "account_id": {}, "zone_id": {}}}},
+    "cloudflare_pair": {"block": {"attributes": {"id": {}, "account_id": {}, "zone_id": {}}}}
   },
   "data_source_schemas": {
     "cloudflare_zones": {"block": {"attributes": {"max_items": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
@@ -31,6 +33,8 @@ const schemaJSON = `{"provider_schemas": {"registry.terraform.io/cloudflare/clou
     "cloudflare_dns_records": {"block": {"attributes": {"zone_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_rulesets": {"block": {"attributes": {"zone_id": {"optional": true}, "account_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_images": {"block": {"attributes": {"account_id": {"required": true}, "result": {"nested_type": {"attributes": {"filename": {}}}}}}},
+    "cloudflare_worker_domains": {"block": {"attributes": {"account_id": {"required": true}, "zone_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
+    "cloudflare_pairs": {"block": {"attributes": {"account_id": {"required": true}, "zone_id": {"required": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_list_items": {"block": {"attributes": {"account_id": {"required": true}, "list_id": {"required": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}}
   }
 }}}`
@@ -56,7 +60,7 @@ func TestBuildPlan(t *testing.T) {
 		}
 		listed = append(listed, l.resourceType+"@"+scope)
 	}
-	want := "cloudflare_dns_record@zone_id cloudflare_ruleset@account_id cloudflare_ruleset@zone_id cloudflare_zone@-"
+	want := "cloudflare_dns_record@zone_id cloudflare_ruleset@account_id cloudflare_ruleset@zone_id cloudflare_worker_domain@account_id cloudflare_zone@-"
 	if got := strings.Join(listed, " "); got != want {
 		t.Errorf("listings = %s\nwant       %s", got, want)
 	}
@@ -68,6 +72,7 @@ func TestBuildPlan(t *testing.T) {
 		"cloudflare_account":   "the account itself",
 		"cloudflare_image":     "results carry no id",
 		"cloudflare_list_item": "requires list_id",
+		"cloudflare_pair":      "requires account_id, zone_id",
 	} {
 		if !strings.Contains(reasons[typ], want) {
 			t.Errorf("skip %s = %q, want %q", typ, reasons[typ], want)

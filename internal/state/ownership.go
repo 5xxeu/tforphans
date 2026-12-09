@@ -123,8 +123,12 @@ var noRemoteObject = map[string]bool{
 	"hashicorp/external": true, "hashicorp/http": true, "hashicorp/cloudinit": true,
 }
 
+// Types whose id is a name that repeats in every scope (the setting name of
+// a zone), so equal IDs in different roots are expected.
+var scopeRelativeID = map[string]bool{"cloudflare_zone_setting": true}
+
 func excludedOwnership(in Instance) bool {
-	return in.Type == "terraform_data" || noRemoteObject[providerFamily(in.Provider)]
+	return in.Type == "terraform_data" || noRemoteObject[providerFamily(in.Provider)] || scopeRelativeID[in.Type]
 }
 
 // Owner is an address and the logical state that contains it.
