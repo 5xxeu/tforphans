@@ -23,7 +23,9 @@ const schemaJSON = `{"provider_schemas": {"registry.terraform.io/cloudflare/clou
     "cloudflare_ruleset": {"block": {"attributes": {"id": {}, "zone_id": {}, "account_id": {}}}},
     "cloudflare_bot_management": {"block": {"attributes": {"zone_id": {}}}},
     "cloudflare_image": {"block": {"attributes": {"account_id": {}}}},
-    "cloudflare_list_item": {"block": {"attributes": {"account_id": {}, "list_id": {}}}}
+    "cloudflare_list_item": {"block": {"attributes": {"account_id": {}, "list_id": {}}}},
+    "cloudflare_worker_domain": {"block": {"attributes": {"id": {}, "account_id": {}, "zone_id": {}}}},
+    "cloudflare_pair": {"block": {"attributes": {"id": {}, "account_id": {}, "zone_id": {}}}}
   },
   "data_source_schemas": {
     "cloudflare_zones": {"block": {"attributes": {"max_items": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
@@ -31,6 +33,8 @@ const schemaJSON = `{"provider_schemas": {"registry.terraform.io/cloudflare/clou
     "cloudflare_dns_records": {"block": {"attributes": {"zone_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_rulesets": {"block": {"attributes": {"zone_id": {"optional": true}, "account_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_images": {"block": {"attributes": {"account_id": {"required": true}, "result": {"nested_type": {"attributes": {"filename": {}}}}}}},
+    "cloudflare_worker_domains": {"block": {"attributes": {"account_id": {"required": true}, "zone_id": {"optional": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
+    "cloudflare_pairs": {"block": {"attributes": {"account_id": {"required": true}, "zone_id": {"required": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}},
     "cloudflare_list_items": {"block": {"attributes": {"account_id": {"required": true}, "list_id": {"required": true}, "result": {"nested_type": {"attributes": {"id": {}}}}}}}
   }
 }}}`
@@ -56,7 +60,7 @@ func TestBuildPlan(t *testing.T) {
 		}
 		listed = append(listed, l.resourceType+"@"+scope)
 	}
-	want := "cloudflare_dns_record@zone_id cloudflare_ruleset@account_id cloudflare_ruleset@zone_id cloudflare_zone@-"
+	want := "cloudflare_dns_record@zone_id cloudflare_ruleset@account_id cloudflare_ruleset@zone_id cloudflare_worker_domain@account_id cloudflare_zone@-"
 	if got := strings.Join(listed, " "); got != want {
 		t.Errorf("listings = %s\nwant       %s", got, want)
 	}
@@ -68,6 +72,7 @@ func TestBuildPlan(t *testing.T) {
 		"cloudflare_account":   "the account itself",
 		"cloudflare_image":     "results carry no id",
 		"cloudflare_list_item": "requires list_id",
+		"cloudflare_pair":      "requires account_id, zone_id",
 	} {
 		if !strings.Contains(reasons[typ], want) {
 			t.Errorf("skip %s = %q, want %q", typ, reasons[typ], want)
@@ -101,16 +106,19 @@ func TestApplyErrors(t *testing.T) {
 {"@level":"error","diagnostic":{"severity":"error","summary":"failed to make http request","detail":"403 Forbidden","address":"data.cloudflare_rulesets.by_zone_id[\"z1\"]"},"type":"diagnostic"}
 {"@level":"error","diagnostic":{"severity":"error","summary":"boom","address":"data.cloudflare_zones.all"},"type":"diagnostic"}
 {"@level":"error","diagnostic":{"severity":"error","summary":"Invalid provider configuration"},"type":"diagnostic"}
+{"@level":"error","diagnostic":{"severity":"error","summary":"Missing required argument","detail":"The argument \"account_id\" is required, but no definition was found.","snippet":{"context":"data \"cloudflare_workers_custom_domains\" \"by_zone_id\""}},"type":"diagnostic"}
+{"@level":"error","diagnostic":{"severity":"error","summary":"Unsupported argument","snippet":{"context":"provider \"cloudflare\""}},"type":"diagnostic"}
 {"@level":"warn","diagnostic":{"severity":"warning","summary":"ignored","address":"data.x.y"},"type":"diagnostic"}`
 	failed, fatal := applyErrors([]byte(out))
 	want := []diagErr{
 		{block: "data.cloudflare_rulesets.by_zone_id", key: "z1", message: "failed to make http request: 403 Forbidden"},
 		{block: "data.cloudflare_zones.all", message: "boom"},
+		{block: "data.cloudflare_workers_custom_domains.by_zone_id", message: "Missing required argument: The argument \"account_id\" is required, but no definition was found."},
 	}
-	if len(failed) != 2 || failed[0] != want[0] || failed[1] != want[1] {
+	if len(failed) != 3 || failed[0] != want[0] || failed[1] != want[1] || failed[2] != want[2] {
 		t.Errorf("failed = %+v", failed)
 	}
-	if len(fatal) != 1 {
+	if len(fatal) != 2 {
 		t.Errorf("fatal = %v", fatal)
 	}
 }

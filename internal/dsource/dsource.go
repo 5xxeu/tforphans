@@ -19,6 +19,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -820,12 +821,29 @@ func buildPlan(s *schema, a Adapter, opt Options) plan {
 		}
 		p.ds[t] = ds
 		scoped := false
+		var needed []string // scope arguments the data source requires
+		for i := range a.Scopes {
+			if at, ok := attrs[a.Scopes[i].Arg]; ok && at.Required {
+				needed = append(needed, a.Scopes[i].Arg)
+			}
+		}
 		for i := range a.Scopes {
 			sc := &a.Scopes[i]
 			if at, ok := attrs[sc.Arg]; ok && (at.Required || at.Optional) {
+				// A block sets only its own scope argument: with another
+				// required scope argument missing, terraform rejects the
+				// whole configuration, not just this block.
+				if slices.ContainsFunc(needed, func(n string) bool { return n != sc.Arg }) {
+					continue
+				}
 				p.listings = append(p.listings, listing{resourceType: t, scope: sc})
 				scoped = true
 			}
+		}
+		if !scoped && len(needed) > 0 {
+			delete(p.ds, t)
+			p.skipped = append(p.skipped, tf.Skip{ReasonDetails: model.Reason("missing_argument", needed...), Type: t, Reason: ds + " requires " + strings.Join(needed, ", ")})
+			continue
 		}
 		if !scoped {
 			p.listings = append(p.listings, listing{resourceType: t})
@@ -1071,6 +1089,10 @@ func errorMessages(out []byte) []string {
 	return fatal
 }
 
+// blockContext matches the snippet context of a diagnostic in a top-level
+// data block.
+var blockContext = regexp.MustCompile(`^data "([^"]+)" "([^"]+)"$`)
+
 // splitErrors is applyErrors with messages cut to max bytes (0: not cut).
 func splitErrors(out []byte, max int) ([]diagErr, []string) {
 	var failed []diagErr
@@ -1082,6 +1104,9 @@ func splitErrors(out []byte, max int) ([]diagErr, []string) {
 				Summary  string `json:"summary"`
 				Detail   string `json:"detail"`
 				Address  string `json:"address"`
+				Snippet  *struct {
+					Context string `json:"context"`
+				} `json:"snippet"`
 			} `json:"diagnostic"`
 		}
 		if json.Unmarshal(line, &m) != nil || m.Diagnostic == nil || m.Diagnostic.Severity != "error" {
@@ -1096,6 +1121,14 @@ func splitErrors(out []byte, max int) ([]diagErr, []string) {
 			msg = msg[:max] + "..."
 		}
 		addr, index, hasIndex := strings.Cut(d.Address, "[")
+		if !strings.HasPrefix(addr, "data.") && d.Snippet != nil {
+			// A configuration error (a missing required argument) comes
+			// before any block runs and has no address, but names the block
+			// it was found in.
+			if m := blockContext.FindStringSubmatch(d.Snippet.Context); m != nil {
+				addr, index, hasIndex = "data."+m[1]+"."+m[2], "", false
+			}
+		}
 		if !strings.HasPrefix(addr, "data.") {
 			fatal = append(fatal, msg)
 			continue

@@ -654,6 +654,15 @@ func exitStatus(o *options, sum report.Summary, shown []model.Resource, baseline
 			}
 			msg = fmt.Sprintf("every listing failed (%d: %s), so nothing could be found; check the credentials and the warnings above", n, strings.Join(cats, ", "))
 		}
+		if len(sum.FailedSources) > 0 {
+			// A scan or plugin that failed as a whole is the likely reason;
+			// say so before the list-resources hint, which would hide it.
+			var names []string
+			for _, f := range sum.FailedSources {
+				names = append(names, f.Source)
+			}
+			msg += fmt.Sprintf(". %d source(s) failed as a whole (%s): see the warnings above", len(names), strings.Join(names, ", "))
+		}
 		if len(sum.NoList) > 0 {
 			slices.Sort(sum.NoList)
 			msg += fmt.Sprintf(". These providers have no list resources in the installed version: %s. List resources need Terraform 1.14 and a provider release that adds them (see its changelog); upgrade the provider, or use -scan or -plugin", strings.Join(slices.Compact(sum.NoList), ", "))
