@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -626,6 +627,11 @@ func ConfigImports(dir string) ([]Import, error) {
 	}
 	var out []Import
 	resourceProvider := map[string]string{} // "type.name" to the provider argument
+	// Terraform loads override files after the others, and an argument there
+	// replaces the one of the block it overrides.
+	slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
+		return boolInt(isOverrideFile(a.Name())) - boolInt(isOverrideFile(b.Name()))
+	})
 	p := hclparse.NewParser()
 	for _, e := range entries {
 		var f *hcl.File
@@ -695,6 +701,20 @@ func ConfigImports(dir string) ([]Import, error) {
 		}
 	}
 	return out, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// isOverrideFile reports whether terraform treats a configuration file as an
+// override: override.tf, *_override.tf and their .tf.json forms.
+func isOverrideFile(name string) bool {
+	base := strings.TrimSuffix(strings.TrimSuffix(name, ".json"), ".tf")
+	return base == "override" || strings.HasSuffix(base, "_override")
 }
 
 func mustContent(b hcl.Body, schema *hcl.BodySchema) *hcl.BodyContent {
@@ -871,8 +891,7 @@ func ProviderConfigs(dir string) (map[string]string, error) {
 		if f == nil {
 			continue
 		}
-		base := strings.TrimSuffix(strings.TrimSuffix(name, ".json"), ".tf")
-		override := base == "override" || strings.HasSuffix(base, "_override")
+		override := isOverrideFile(name)
 		content, _, _ := f.Body.PartialContent(providerSchema)
 		for i, b := range content.Blocks {
 			attrs, _, _ := b.Body.PartialContent(aliasSchema)
