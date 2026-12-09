@@ -194,15 +194,27 @@ func TestOwnershipExcludedProviders(t *testing.T) {
 }
 
 func TestOwnershipScopeRelativeID(t *testing.T) {
-	a := ownershipInstance("cloudflare_zone_setting.a", nil)
-	a.Type = "cloudflare_zone_setting"
-	b := a
-	b.Address = "cloudflare_zone_setting.b"
-	ix := NewIndex()
-	ix.AddSnapshots([]Snapshot{ownershipSnapshot("a", "a", 1, a, b), ownershipSnapshot("b", "b", 1, a)})
-	if own, within := ix.Duplicates(); len(own)+len(within) != 0 {
-		t.Fatalf("zone setting ids repeat per zone: %+v %+v", own, within)
+	setting := func(addr, zone string) Instance {
+		in := ownershipInstance(addr, nil)
+		in.Type = "cloudflare_zone_setting"
+		in.Attributes = map[string]any{"id": "0rtt", "zone_id": zone}
+		return in
 	}
+	check := func(name string, a, b Instance, wantDup bool) {
+		t.Run(name, func(t *testing.T) {
+			ix := NewIndex()
+			ix.AddSnapshots([]Snapshot{ownershipSnapshot("a", "a", 1, a), ownershipSnapshot("b", "b", 1, b)})
+			own, within := ix.Duplicates()
+			if got := len(own)+len(within) != 0; got != wantDup {
+				t.Fatalf("duplicates = %v, want %v: %+v %+v", got, wantDup, own, within)
+			}
+		})
+	}
+	check("other zone", setting("a.x", "z1"), setting("a.x", "z2"), false)
+	check("same zone", setting("a.x", "z1"), setting("b.x", "z1"), true)
+	noZone := setting("a.x", "z1")
+	delete(noZone.Attributes, "zone_id")
+	check("zone unknown", noZone, noZone, false)
 }
 
 func TestOwnershipRefresh(t *testing.T) {

@@ -113,7 +113,17 @@ func objectKey(in Instance) (string, string) {
 		}
 		return "identity", canonical(in.Identity)
 	}
-	return "id", canonical(in.Attributes["id"])
+	return "id", canonical(objectID(in))
+}
+
+// objectID is the id that names the remote object: for types whose id repeats
+// in every scope, the id together with its zone.
+func objectID(in Instance) any {
+	id := in.Attributes["id"]
+	if scopeRelativeID[in.Type] {
+		return []any{in.Attributes["zone_id"], id}
+	}
+	return id
 }
 
 // These providers create no remote object; equal IDs can be legitimate.
@@ -124,11 +134,12 @@ var noRemoteObject = map[string]bool{
 }
 
 // Types whose id is a name that repeats in every scope (the setting name of
-// a zone), so equal IDs in different roots are expected.
+// a zone): the object is the pair of zone_id and id. Without a known zone_id
+// nothing can be told, so such an instance is not compared.
 var scopeRelativeID = map[string]bool{"cloudflare_zone_setting": true}
 
 func excludedOwnership(in Instance) bool {
-	return in.Type == "terraform_data" || noRemoteObject[providerFamily(in.Provider)] || scopeRelativeID[in.Type]
+	return in.Type == "terraform_data" || noRemoteObject[providerFamily(in.Provider)] || (scopeRelativeID[in.Type] && !knownValue(in.Attributes["zone_id"]))
 }
 
 // Owner is an address and the logical state that contains it.
@@ -165,7 +176,7 @@ type stateObject struct {
 }
 
 func (o *stateObject) addLegacyID(in Instance) {
-	if id := in.Attributes["id"]; knownValue(id) {
+	if id := objectID(in); knownValue(in.Attributes["id"]) {
 		if o.legacyIDs == nil {
 			o.legacyIDs = map[string]bool{}
 		}
