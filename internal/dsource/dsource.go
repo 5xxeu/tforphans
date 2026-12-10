@@ -457,7 +457,7 @@ func Run(ctx context.Context, a Adapter, opt Options) (*Result, error) {
 	// Build evidence after truncation and scope failures have been counted.
 	defer func() { res.Listings = scanListings(a, blocks, all, instances, res.Failed, opt.Scope) }()
 	failures = unsupported(failures, all, a, res)
-	res.Failed = append(res.Failed, reportFailures(failures, all, listed, a)...)
+	res.Failed = append(res.Failed, reportFailures(failures, all, listed, a, res)...)
 	defer func() { failureScopes(res.Failed, all, names) }()
 	if len(blocks) == 0 {
 		return res, nil
@@ -1265,7 +1265,7 @@ func truncated(stateData []byte, blocks []block, a Adapter) ([]tf.Failure, error
 // the type: a 403 on the account must not hide behind a working zone
 // listing. Only an error the adapter knows to mean "this data source does
 // not take this scope" is dropped, and only when another scope worked.
-func reportFailures(failures []failure, all []block, listed map[string]bool, a Adapter) []tf.Failure {
+func reportFailures(failures []failure, all []block, listed map[string]bool, a Adapter, res *Result) []tf.Failure {
 	byAddr := map[string]block{}
 	for _, b := range all {
 		byAddr[b.addr()] = b
@@ -1285,7 +1285,25 @@ func reportFailures(failures []failure, all []block, listed map[string]bool, a A
 			continue
 		}
 		for _, l := range b.listings {
-			if listed[l.resourceType] && a.NotApplicable != nil && a.NotApplicable(f.message) {
+			missing := missingParam(f.message)
+			if missing != "" && a.NotApplicable != nil && a.NotApplicable(f.message) {
+				// The data source does not take this scope. Another scope
+				// of the type that read it, or failed on its own, already
+				// speaks for the type.
+				if listed[l.resourceType] || slices.ContainsFunc(all, func(o block) bool {
+					return o.addr() != b.addr() && slices.ContainsFunc(o.listings, func(ol listing) bool { return ol.resourceType == l.resourceType })
+				}) {
+					continue
+				}
+			}
+			if missing != "" {
+				// The provider names an argument it needs and the scan has
+				// no value for (a namespace): like a type skipped for want
+				// of an argument, not a failed request.
+				why := b.dsType + " requires " + missing
+				if !slices.ContainsFunc(res.Skipped, func(s tf.Skip) bool { return s.Type == l.resourceType && s.Reason == why }) {
+					res.Skipped = append(res.Skipped, tf.Skip{ReasonDetails: model.Reason("missing_argument", missing), Type: l.resourceType, Reason: why})
+				}
 				continue
 			}
 			out = append(out, tf.Failure{Address: f.address, Type: l.resourceType, Message: f.message})
@@ -1528,4 +1546,15 @@ func displayName(item map[string]any, id string) string {
 		name = t + " " + name
 	}
 	return name
+}
+
+var missingParamRe = regexp.MustCompile(`missing required (\w+) parameter`)
+
+// missingParam returns the argument a provider reports as missing before
+// any request ("missing required namespace parameter"), or "".
+func missingParam(message string) string {
+	if m := missingParamRe.FindStringSubmatch(message); m != nil {
+		return m[1]
+	}
+	return ""
 }

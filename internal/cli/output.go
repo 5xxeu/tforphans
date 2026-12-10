@@ -168,13 +168,15 @@ func printSummary(w io.Writer, o *options, s report.Summary, details func(io.Wri
 	}
 	var gaps []string
 	failed := 0
+	causes := map[string]int{}
 	for _, f := range s.Failed {
 		if (f.Category != tf.FailAPIOff || o.audit.strictAPI) && !o.audit.strictIgnore.Match(f.Type) {
 			failed++
+			causes[f.Category]++
 		}
 	}
 	if n := failed; n > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d failed or truncated listings", n))
+		gaps = append(gaps, fmt.Sprintf("%d failed or truncated listings%s", n, failureCauses(causes)))
 	}
 	switch n, a := len(gapTypes), len(argTypes); {
 	case n > 0 && a == n:
@@ -419,4 +421,34 @@ func transitionSummary(fs []report.Finding) string {
 // Windows consoles show the codes as text unless VT processing is enabled.
 func colorEnabled(w io.Writer) bool {
 	return runtime.GOOS != "windows" && isTerminal(w) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+}
+
+// failureCauses breaks the failed listings down by cause, so that a token
+// without read access (fixable by its owner) is told from a tool fault.
+func failureCauses(causes map[string]int) string {
+	names := []struct{ category, label string }{
+		{tf.FailDenied, "permission denied"}, {tf.FailRejected, "rejected, e.g. not on the plan"},
+		{tf.FailRetired, "API retired"}, {tf.FailTruncated, "truncated"},
+		{tf.FailAPIOff, "API not enabled"}, {tf.FailNotFound, "not found"},
+		{tf.FailCrash, "provider crashed"}, {tf.FailProvider, "provider error"},
+		{tf.FailMissingArg, "missing argument"}, {tf.FailOther, "other"},
+	}
+	var parts []string
+	for _, n := range names {
+		if c := causes[n.category]; c > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c, n.label))
+			delete(causes, n.category)
+		}
+	}
+	rest := 0
+	for _, c := range causes {
+		rest += c
+	}
+	if rest > 0 {
+		parts = append(parts, fmt.Sprintf("%d other", rest))
+	}
+	if len(parts) < 2 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }

@@ -240,11 +240,11 @@ func TestReportHiddenFailure(t *testing.T) {
 		{dsType: "cloudflare_rulesets", label: "by_zone_id", scope: zones, parent: "data.cloudflare_zones.all", listings: []listing{{resourceType: "cloudflare_ruleset", scope: zones}}},
 	}
 	listed := map[string]bool{"cloudflare_ruleset": true}
-	got := reportFailures([]failure{{block: "data.cloudflare_rulesets.by_account_id", address: `data.cloudflare_rulesets.by_account_id["a1"]`, message: "403 Forbidden"}}, all, listed, Cloudflare)
+	got := reportFailures([]failure{{block: "data.cloudflare_rulesets.by_account_id", address: `data.cloudflare_rulesets.by_account_id["a1"]`, message: "403 Forbidden"}}, all, listed, Cloudflare, &Result{})
 	if len(got) != 1 || got[0].Type != "cloudflare_ruleset" || !strings.HasPrefix(got[0].Message, hiddenNote) {
 		t.Errorf("got %+v", got)
 	}
-	if got := reportFailures([]failure{{block: "data.cloudflare_rulesets.by_account_id", message: "missing required account_id parameter"}}, all, listed, Cloudflare); len(got) != 0 {
+	if got := reportFailures([]failure{{block: "data.cloudflare_rulesets.by_account_id", message: "missing required account_id parameter"}}, all, listed, Cloudflare, &Result{}); len(got) != 0 {
 		t.Errorf("not applicable reported: %+v", got)
 	}
 }
@@ -422,5 +422,28 @@ func TestEnvCrash(t *testing.T) {
 				t.Errorf("envCrash %v in %d runs, want %v in %d", got, runs, c.want, c.runs)
 			}
 		})
+	}
+}
+
+// A listing the provider rejects for an argument the scan cannot give is a
+// skipped type, not a failed request; a zone listing of an account-level
+// type is dropped when the account listing of the type exists.
+func TestReportMissingParameter(t *testing.T) {
+	zones, accounts := &Cloudflare.Scopes[1], &Cloudflare.Scopes[0]
+	all := []block{
+		{dsType: "cloudflare_account_dns_settings_internal_views", label: "by_account_id", scope: accounts, parent: "data.cloudflare_accounts.all", listings: []listing{{resourceType: "cloudflare_account_dns_settings_internal_view", scope: accounts}}},
+		{dsType: "cloudflare_account_dns_settings_internal_views", label: "by_zone_id", scope: zones, parent: "data.cloudflare_zones.all", listings: []listing{{resourceType: "cloudflare_account_dns_settings_internal_view", scope: zones}}},
+		{dsType: "cloudflare_ai_search_instances", label: "by_account_id", scope: accounts, parent: "data.cloudflare_accounts.all", listings: []listing{{resourceType: "cloudflare_ai_search_instance", scope: accounts}}},
+	}
+	res := &Result{}
+	got := reportFailures([]failure{
+		{block: "data.cloudflare_account_dns_settings_internal_views.by_zone_id", message: "failed to make http request: missing required account_id parameter"},
+		{block: "data.cloudflare_ai_search_instances.by_account_id", message: "failed to make http request: missing required namespace parameter"},
+	}, all, map[string]bool{}, Cloudflare, res)
+	if len(got) != 0 {
+		t.Errorf("reported as failures: %+v", got)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Type != "cloudflare_ai_search_instance" || res.Skipped[0].Reason != "cloudflare_ai_search_instances requires namespace" {
+		t.Errorf("skipped: %+v", res.Skipped)
 	}
 }
