@@ -177,6 +177,29 @@ import {
   to       = module.app[each.key].module.db["x.y"].vault_mount.m[each.key]
   id       = "kv"
 }
+import {
+  to = vault_policy.inherit
+  id = "inh"
+}
+resource "vault_policy" "inherit" {
+  provider = vault.prod
+  name     = "inh"
+}
+import {
+  for_each = {}
+  to       = vault_policy.none[each.key]
+  id       = "none"
+}
+import {
+  for_each = []
+  to       = vault_policy.none2[each.key]
+  identity = { id = "none2" }
+}
+`), 0o644)
+	// An override file sorts before the file it overrides but wins.
+	os.WriteFile(filepath.Join(dir, "a_override.tf"), []byte(`resource "vault_policy" "inherit" {
+  provider = vault.over
+}
 `), 0o644)
 	os.WriteFile(filepath.Join(dir, "more.tf.json"), []byte(`{"import": [{"to": "vault_policy.ci", "id": "ci"}]}`), 0o644)
 	got, err := ConfigImports(dir)
@@ -196,6 +219,9 @@ aws_s3_bucket.b aws_s3_bucket provider= id= identity=map[]
 vault_policy.list vault_policy provider=vault.other id= identity=map[ids:["x",2] meta:{"a":true}]
  vault_policy provider= id=ci identity=map[]
  vault_mount provider= id=kv identity=map[]
+vault_policy.inherit vault_policy provider=vault.over id=inh identity=map[]
+vault_policy.none vault_policy provider= id= identity=map[]
+vault_policy.none2 vault_policy provider= id= identity=map[]
 vault_policy.ci vault_policy provider= id=ci identity=map[]`
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("got:\n%s", got)

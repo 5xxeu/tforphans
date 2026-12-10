@@ -121,7 +121,7 @@ func TestHasImport(t *testing.T) {
 	imports := []tf.Import{
 		{Dir: "a", To: "vault_policy.ci", Type: "vault_policy", ID: "ci"},
 		{Dir: "a", To: "fake_thing.a", Type: "fake_thing", Identity: map[string]string{"id": "x", "n": "5"}},
-		{Dir: "a", To: "fake_thing.l", Type: "fake_thing", Identity: map[string]string{"ids": `["x",2]`}},
+		{Dir: "a", To: "fake_thing.l", Type: "fake_thing", Identity: map[string]string{"ids": `["x",2]`}, IdentityComposite: map[string]bool{"ids": true}},
 		{Dir: "a", Type: "vault_mount", ID: "kv"}, // into module.app
 		{Dir: "a", To: "vault_policy.ops", Type: "vault_policy", Provider: "vault.other", ID: "ops"},
 	}
@@ -142,6 +142,8 @@ func TestHasImport(t *testing.T) {
 		{model.Resource{Type: "fake_thing", Identity: map[string]any{"id": "x", "n": json.Number("5")}}, "", true},
 		{model.Resource{Type: "fake_thing", Identity: map[string]any{"id": "x"}}, "", false},
 		{model.Resource{Type: "fake_thing", Identity: map[string]any{"ids": []any{"x", json.Number("2")}}}, "", true},
+		// A string holding the JSON of the list is another value.
+		{model.Resource{Type: "fake_thing", Identity: map[string]any{"ids": `["x",2]`}}, "", false},
 	} {
 		if got := hasImport(c.r, imports, c.target); got != c.want {
 			t.Errorf("%+v: got %v", c.r, got)
