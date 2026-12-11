@@ -58,7 +58,7 @@ func identityEqual(live map[string]any, literal map[string]string, composite map
 			continue
 		}
 		// A list and a string holding its JSON have one Canonical form.
-		if literal[k] != c || model.IsComposite(v) != composite[k] {
+		if lv, ok := literal[k]; !ok || lv != c || model.IsComposite(v) != composite[k] {
 			return false
 		}
 		n++

@@ -124,6 +124,7 @@ func TestHasImport(t *testing.T) {
 		{Dir: "a", To: "fake_thing.l", Type: "fake_thing", Identity: map[string]string{"ids": `["x",2]`}, IdentityComposite: map[string]bool{"ids": true}},
 		{Dir: "a", Type: "vault_mount", ID: "kv"},                               // into module.app
 		{Dir: "a", Type: "vault_secret", Provider: tf.ProviderUnknown, ID: "s"}, // module call passes providers
+		{Dir: "a", To: "fake_thing.k", Type: "fake_thing", Identity: map[string]string{"a": "1", "c": ""}},
 		{Dir: "a", To: "fake_thing.i", Type: "fake_thing", Identity: map[string]string{"id": "legacy"}},
 		{Dir: "a", To: "vault_policy.ops", Type: "vault_policy", Provider: "vault.other", ID: "ops"},
 	}
@@ -141,6 +142,8 @@ func TestHasImport(t *testing.T) {
 		{model.Resource{Type: "vault_policy", ImportID: "ci", Provider: "vault.other"}, "", false},
 		{model.Resource{Type: "vault_mount", ImportID: "ci"}, "", false},
 		{model.Resource{Type: "vault_secret", ImportID: "s"}, "", false},
+		// A key the block does not state is not an empty value.
+		{model.Resource{Type: "fake_thing", ImportID: "z", Identity: map[string]any{"a": "1", "b": ""}}, "", false},
 		// A legacy import_id next to an identity the block states too.
 		{model.Resource{Type: "fake_thing", ImportID: "legacy", Identity: map[string]any{"id": "legacy"}}, "", true},
 		{model.Resource{Type: "vault_mount", ImportID: "kv"}, "", true},
