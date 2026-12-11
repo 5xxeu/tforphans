@@ -433,25 +433,21 @@ func failureCauses(causes map[string]int) string {
 		{tf.FailCrash, "provider crashed"}, {tf.FailProvider, "provider error"},
 		{tf.FailMissingArg, "missing argument"}, {tf.FailOther, "other"},
 	}
+	// A category not in the list counts as "other" with the ones listed so.
+	known := map[string]bool{}
+	for _, n := range names {
+		known[n.category] = true
+	}
+	for c, k := range causes {
+		if !known[c] {
+			causes[tf.FailOther] += k
+			delete(causes, c)
+		}
+	}
 	var parts []string
 	for _, n := range names {
 		if c := causes[n.category]; c > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", c, n.label))
-			delete(causes, n.category)
-		}
-	}
-	// A category not in the list counts as "other" with the ones listed so.
-	rest := 0
-	for _, c := range causes {
-		rest += c
-	}
-	if rest > 0 {
-		if i := slices.IndexFunc(parts, func(p string) bool { return strings.HasSuffix(p, " other") }); i >= 0 {
-			var n int
-			fmt.Sscanf(parts[i], "%d", &n)
-			parts[i] = fmt.Sprintf("%d other", n+rest)
-		} else {
-			parts = append(parts, fmt.Sprintf("%d other", rest))
 		}
 	}
 	if len(parts) < 2 {
