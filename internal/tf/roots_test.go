@@ -549,3 +549,29 @@ func TestKeyArgs(t *testing.T) {
 		t.Errorf("ambiguous auto key: got %v", got)
 	}
 }
+
+// toset([]) holds no instance: its id does not count as imported.
+func TestConfigImportsEmptyForEachFunction(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "main.tf"), []byte("import {\n  for_each = toset([])\n  to       = vault_policy.pending[each.key]\n  id       = \"x\"\n}\n"), 0o644)
+	got, err := ConfigImports(dir)
+	if err != nil || len(got) != 1 || got[0].ID != "" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// A module call that passes providers makes the provider of an import into
+// that module unknown: it must not stand for the default configuration.
+func TestConfigImportsModuleProviders(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "main.tf"), []byte("module \"app\" {\n  source    = \"./app\"\n  providers = { vault = vault.other }\n}\nimport {\n  to = module.app.vault_policy.ci\n  id = \"ci\"\n}\n"), 0o644)
+	got, err := ConfigImports(dir)
+	if err != nil || len(got) != 1 || got[0].Provider != ProviderUnknown {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	os.WriteFile(filepath.Join(dir, "main.tf"), []byte("module \"app\" {\n  source = \"./app\"\n}\nimport {\n  to = module.app.vault_policy.ci\n  id = \"ci\"\n}\n"), 0o644)
+	got, err = ConfigImports(dir)
+	if err != nil || len(got) != 1 || got[0].Provider != "" {
+		t.Fatalf("no providers argument: got %+v, %v", got, err)
+	}
+}

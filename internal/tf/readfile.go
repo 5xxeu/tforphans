@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/hashicorp/terraform-config-inspect/tfconfig"
 )
 
 // maxFileSize bounds a configuration file read from the repository under
@@ -52,4 +54,27 @@ func ParseFile(p *hclparse.Parser, path string) (*hcl.File, hcl.Diagnostics) {
 		return p.ParseJSON(src, path)
 	}
 	return p.ParseHCL(src, path)
+}
+
+// loadModule is tfconfig.LoadModule after a look at the configuration files:
+// the library reads them without a size limit and without a check of their
+// type, so a link to /dev/zero or a FIFO in a repository would block it.
+func loadModule(dir string) (*tfconfig.Module, tfconfig.Diagnostics) {
+	entries, err := os.ReadDir(dir)
+	if err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || IgnoredFile(name) || !strings.HasSuffix(name, ".tf") && !strings.HasSuffix(name, ".tf.json") {
+				continue
+			}
+			info, err := os.Stat(filepath.Join(dir, name))
+			if err != nil {
+				continue // the library reports it
+			}
+			if !info.Mode().IsRegular() || info.Size() > maxFileSize {
+				return nil, tfconfig.Diagnostics{{Severity: tfconfig.DiagError, Summary: "Cannot read configuration file", Detail: fmt.Sprintf("%s is not a regular file of at most %d bytes", filepath.Join(dir, name), maxFileSize)}}
+			}
+		}
+	}
+	return tfconfig.LoadModule(dir)
 }

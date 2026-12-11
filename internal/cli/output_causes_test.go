@@ -16,3 +16,11 @@ func TestFailureCauses(t *testing.T) {
 		t.Errorf("one cause is the whole count: %q", got)
 	}
 }
+
+// A failure without a known category is counted with "other", not apart.
+func TestFailureCausesUnknownCategory(t *testing.T) {
+	got := failureCauses(map[string]int{tf.FailDenied: 2, tf.FailOther: 3, "": 4})
+	if want := " (2 permission denied, 7 other)"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

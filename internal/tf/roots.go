@@ -22,6 +22,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
+	"github.com/zclconf/go-cty/cty/function/stdlib"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
@@ -187,7 +189,7 @@ func literal(expr hclsyntax.Expression) (string, bool) {
 	if len(expr.Variables()) > 0 {
 		return "", false
 	}
-	v, diags := expr.Value(nil)
+	v, diags := expr.Value(forEachContext)
 	if diags.HasErrors() || !v.IsKnown() || v.IsNull() || v.Type() != cty.String {
 		return "", false
 	}
@@ -612,10 +614,17 @@ type Import struct {
 }
 
 var (
-	importSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "import"}, {Type: "resource", LabelNames: []string{"type", "name"}}}}
+	importSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "import"}, {Type: "resource", LabelNames: []string{"type", "name"}}, {Type: "module", LabelNames: []string{"name"}}}}
 	importAttrs  = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "to"}, {Name: "id"}, {Name: "identity"}, {Name: "provider"}, {Name: "for_each"}}}
 	providerAttr = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "provider"}}}
+	providersArg = &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "providers"}}}
 )
+
+// ProviderUnknown is the Provider of an import block into a child module
+// whose provider configuration cannot be told: the module call passes its
+// own providers, so the default configuration of the type may not be the
+// one the import uses.
+const ProviderUnknown = "?"
 
 // ConfigImports returns the import blocks in the module's .tf and .tf.json
 // files, so that adopt neither imports into an address an earlier run
@@ -627,6 +636,7 @@ func ConfigImports(dir string) ([]Import, error) {
 	}
 	var out []Import
 	resourceProvider := map[string]string{} // "type.name" to the provider argument
+	moduleProviders := false                // a module call passes providers
 	// Terraform loads override files after the others, and an argument there
 	// replaces the one of the block it overrides.
 	slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
@@ -656,6 +666,12 @@ func ConfigImports(dir string) ([]Import, error) {
 		}
 		content, _, _ := f.Body.PartialContent(importSchema)
 		for _, b := range content.Blocks {
+			if b.Type == "module" {
+				if _, ok := mustContent(b.Body, providersArg).Attributes["providers"]; ok {
+					moduleProviders = true
+				}
+				continue
+			}
 			if b.Type == "resource" {
 				if a, ok := mustContent(b.Body, providerAttr).Attributes["provider"]; ok {
 					resourceProvider[b.Labels[0]+"."+b.Labels[1]] = providerRef(a.Expr)
@@ -698,6 +714,8 @@ func ConfigImports(dir string) ([]Import, error) {
 	for i := range out {
 		if out[i].Provider == "" && out[i].To != "" {
 			out[i].Provider = resourceProvider[out[i].To]
+		} else if out[i].Provider == "" && moduleProviders {
+			out[i].Provider = ProviderUnknown
 		}
 	}
 	return out, nil
@@ -722,10 +740,20 @@ func mustContent(b hcl.Body, schema *hcl.BodySchema) *hcl.BodyContent {
 	return c
 }
 
+// forEachContext holds the functions that build a collection from a literal
+// (toset([])), so that such a for_each is evaluated, not taken for unknown.
+var forEachContext = &hcl.EvalContext{Functions: map[string]function.Function{
+	"toset":  stdlib.MakeToFunc(cty.Set(cty.DynamicPseudoType)),
+	"tolist": stdlib.MakeToFunc(cty.List(cty.DynamicPseudoType)),
+	"tomap":  stdlib.MakeToFunc(cty.Map(cty.DynamicPseudoType)),
+	"concat": stdlib.ConcatFunc,
+	"merge":  stdlib.MergeFunc,
+}}
+
 // emptyForEach reports whether a for_each expression is a known, empty
 // collection or object. One that cannot be evaluated is not empty.
 func emptyForEach(expr hcl.Expression) bool {
-	v, diags := expr.Value(nil)
+	v, diags := expr.Value(forEachContext)
 	if diags.HasErrors() || !v.IsKnown() || v.IsNull() || !v.CanIterateElements() {
 		return false
 	}

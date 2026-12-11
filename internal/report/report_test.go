@@ -568,3 +568,12 @@ func TestLoadIgnoreLongLine(t *testing.T) {
 		t.Errorf("missing optional file: %v %v", ig, err)
 	}
 }
+
+func TestIgnoreRuleLimit(t *testing.T) {
+	if _, err := ParseIgnore(strings.NewReader(strings.Repeat("aws_x\n", maxIgnoreRules))); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+	if _, err := ParseIgnore(strings.NewReader(strings.Repeat("aws_x\n", maxIgnoreRules+1))); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("over the limit: %v", err)
+	}
+}

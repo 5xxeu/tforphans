@@ -18,6 +18,7 @@ jobs:
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: re-run jobs that never started
         env:

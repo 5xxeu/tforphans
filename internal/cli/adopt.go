@@ -34,7 +34,7 @@ func hasImport(r model.Resource, imports []tf.Import, target string) bool {
 		if im.ID != "" && im.ID == r.ImportID {
 			return true
 		}
-		if im.Identity != nil && r.ImportID == "" && identityEqual(r.Identity, im.Identity, im.IdentityComposite) {
+		if im.Identity != nil && identityEqual(r.Identity, im.Identity, im.IdentityComposite) {
 			return true
 		}
 	}

@@ -84,6 +84,10 @@ func LoadIgnore(ctx context.Context, path string, optional bool) (*Ignore, error
 	}
 }
 
+// maxIgnoreRules bounds one ignore file: each rule compiles two patterns,
+// and a repository under audit can bring the file.
+const maxIgnoreRules = 100000
+
 func ParseIgnore(r io.Reader) (*Ignore, error) { return parseIgnore(r, "ignore") }
 
 func parseIgnore(r io.Reader, origin string) (*Ignore, error) {
@@ -93,6 +97,9 @@ func parseIgnore(r io.Reader, origin string) (*Ignore, error) {
 		l := strings.TrimSpace(sc.Text())
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
+		}
+		if len(ig.rules) >= maxIgnoreRules {
+			return nil, fmt.Errorf("line %d: more than %d rules in %s", n, maxIgnoreRules, origin)
 		}
 		// Conditions are the trailing KEY=GLOB words; a display name glob
 		// before them may hold spaces.

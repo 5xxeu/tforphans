@@ -32,7 +32,7 @@ Flags:
 
 // Run executes tforphans diff with the arguments after "diff" and returns
 // the exit status: 2 when NEW has added findings, 1 on error, 0 otherwise.
-func Run(argv []string, stdout, stderr io.Writer) int {
+func Run(ctx context.Context, argv []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("tforphans diff", flag.ContinueOnError)
 	format := fs.String("format", "text", "output format: text or json")
 	verbose := fs.Bool("v", false, "show all findings and coverage changes")
@@ -74,12 +74,12 @@ func Run(argv []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: unknown -format %q\n", report.Clean(*format))
 		return exitError
 	}
-	old, err := report.ReadSnapshot(context.Background(), paths[0], state.DefaultMaxSize)
+	old, err := report.ReadSnapshot(ctx, paths[0], state.DefaultMaxSize)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", report.CleanLines(err.Error()))
 		return exitError
 	}
-	current, err := report.ReadSnapshot(context.Background(), paths[1], state.DefaultMaxSize)
+	current, err := report.ReadSnapshot(ctx, paths[1], state.DefaultMaxSize)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", report.CleanLines(err.Error()))
 		return exitError

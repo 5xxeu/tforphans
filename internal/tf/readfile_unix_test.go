@@ -37,6 +37,9 @@ func TestConfigFilesNotRegular(t *testing.T) {
 		if _, err := ConfigImports(dir); err == nil {
 			t.Error("ConfigImports read a FIFO")
 		}
+		if _, err := ProviderSourceConfigs(dir); err == nil {
+			t.Error("ProviderSourceConfigs read a FIFO")
+		}
 	}()
 	select {
 	case <-done:
