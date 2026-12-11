@@ -63,7 +63,7 @@ func run(ctx context.Context, argv []string, stdout, stderr io.Writer) int {
 		return runDoctor(ctx, argv, stdout, stderr)
 	}
 	if len(argv) > 0 && argv[0] == "diff" {
-		return diffcmd.Run(argv[1:], stdout, stderr)
+		return diffcmd.Run(ctx, argv[1:], stdout, stderr)
 	}
 	terminalErr := isTerminal(stderr)
 	stderr = report.WithColor(stderr, colorEnabled(stderr))

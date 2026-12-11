@@ -440,12 +440,19 @@ func failureCauses(causes map[string]int) string {
 			delete(causes, n.category)
 		}
 	}
+	// A category not in the list counts as "other" with the ones listed so.
 	rest := 0
 	for _, c := range causes {
 		rest += c
 	}
 	if rest > 0 {
-		parts = append(parts, fmt.Sprintf("%d other", rest))
+		if i := slices.IndexFunc(parts, func(p string) bool { return strings.HasSuffix(p, " other") }); i >= 0 {
+			var n int
+			fmt.Sscanf(parts[i], "%d", &n)
+			parts[i] = fmt.Sprintf("%d other", n+rest)
+		} else {
+			parts = append(parts, fmt.Sprintf("%d other", rest))
+		}
 	}
 	if len(parts) < 2 {
 		return ""

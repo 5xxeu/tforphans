@@ -21,7 +21,6 @@ import (
 	"github.com/5xxeu/tforphans/internal/model"
 	"github.com/5xxeu/tforphans/internal/proc"
 	"github.com/5xxeu/tforphans/internal/state"
-	"github.com/hashicorp/terraform-config-inspect/tfconfig"
 )
 
 // Runner runs terraform in one root module directory.
@@ -374,7 +373,7 @@ func union(a, b []string) []string {
 // LocalNames maps provider addresses (registry.terraform.io/ns/type) to the
 // local names declared in the module's required_providers block.
 func LocalNames(dir string) (map[string]string, error) {
-	mod, diags := tfconfig.LoadModule(dir)
+	mod, diags := loadModule(dir)
 	if diags.HasErrors() {
 		return nil, fmt.Errorf("read %s: %w", dir, diags.Err())
 	}
@@ -415,7 +414,7 @@ func (c ConfigRef) Ref() string { return c.Local + "." + c.Alias }
 // ProviderSourceConfigs maps provider addresses to their configurations
 // in the root module's provider blocks.
 func ProviderSourceConfigs(dir string) (map[string]SourceConfigs, error) {
-	mod, diags := tfconfig.LoadModule(dir)
+	mod, diags := loadModule(dir)
 	if diags.HasErrors() {
 		return nil, fmt.Errorf("read %s: %w", dir, diags.Err())
 	}
@@ -528,7 +527,7 @@ func Environ(env []string, isolated bool) []string {
 // ConfigAddresses returns the <type>.<name> addresses of managed resources
 // declared in the module's own configuration (not in child modules).
 func ConfigAddresses(dir string) (map[string]bool, error) {
-	mod, diags := tfconfig.LoadModule(dir)
+	mod, diags := loadModule(dir)
 	if diags.HasErrors() {
 		return nil, fmt.Errorf("read %s: %w", dir, diags.Err())
 	}

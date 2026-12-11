@@ -1270,6 +1270,14 @@ func reportFailures(failures []failure, all []block, listed map[string]bool, a A
 	for _, b := range all {
 		byAddr[b.addr()] = b
 	}
+	// Blocks that failed because the data source does not take their scope:
+	// two of them must not vouch for each other.
+	inapplicable := map[string]bool{}
+	for _, f := range failures {
+		if missingParam(f.message) != "" && a.NotApplicable != nil && a.NotApplicable(f.message) {
+			inapplicable[f.block] = true
+		}
+	}
 	var out []tf.Failure
 	for _, f := range failures {
 		b := byAddr[f.block]
@@ -1291,7 +1299,7 @@ func reportFailures(failures []failure, all []block, listed map[string]bool, a A
 				// of the type that read it, or failed on its own, already
 				// speaks for the type.
 				if listed[l.resourceType] || slices.ContainsFunc(all, func(o block) bool {
-					return o.addr() != b.addr() && slices.ContainsFunc(o.listings, func(ol listing) bool { return ol.resourceType == l.resourceType })
+					return o.addr() != b.addr() && !inapplicable[o.addr()] && slices.ContainsFunc(o.listings, func(ol listing) bool { return ol.resourceType == l.resourceType })
 				}) {
 					continue
 				}

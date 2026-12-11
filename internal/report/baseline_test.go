@@ -445,6 +445,13 @@ func TestBaselineKnownNeedsSameScopeForUnknownLocation(t *testing.T) {
 	if res.Known != 0 || res.New != 1 {
 		t.Errorf("another project counted as known: %+v", res)
 	}
+	if res.Unverified != 1 || res.UnverifiedFindings[0].ReasonCode != "scope_changed" {
+		t.Errorf("the old finding of project a is not unverified: %+v", res)
+	}
+	_, res = Compare([]model.Resource{r}, []model.Resource{r}, sum("a"), sum("a"))
+	if res.Unverified != 0 {
+		t.Errorf("same project: %+v", res)
+	}
 	_, res = Compare([]model.Resource{r}, []model.Resource{r}, Summary{}, sum("a"))
 	if res.Known != 0 || res.New != 1 {
 		t.Errorf("no scope in the baseline: %+v", res)

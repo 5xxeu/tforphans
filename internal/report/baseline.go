@@ -336,6 +336,27 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 			oldScopes[k][d] = true
 		}
 	}
+	// The scopes of the listings that found each finding now: an old
+	// finding without a location stays where it was only if one of them
+	// has its scope.
+	newScopes := map[findingKey]map[[sha256.Size]byte]bool{}
+	for _, r := range current {
+		k, ok := keyFinding(r)
+		if !ok || !state.UnknownLocation(r.Identity) {
+			continue
+		}
+		if d, ok := scopeDigest(newDigests, newListings, [2]string{r.Source, r.ListAddress}); ok {
+			if newScopes[k] == nil {
+				newScopes[k] = map[[sha256.Size]byte]bool{}
+			}
+			newScopes[k][d] = true
+		}
+	}
+	oldScopeStays := func(r model.Resource) bool {
+		k, _ := keyFinding(r)
+		d, ok := scopeDigest(oldDigests, oldListings, [2]string{r.Source, r.ListAddress})
+		return ok && newScopes[k][d]
+	}
 	sameLocation := func(r model.Resource) bool {
 		if !state.UnknownLocation(r.Identity) {
 			return true
@@ -365,6 +386,12 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 			continue
 		}
 		if now.contains(r) {
+			// The same identity without a location, found in another
+			// scope: that is another object, and the old one was not
+			// looked at again.
+			if state.UnknownLocation(r.Identity) && !oldScopeStays(r) {
+				b.UnverifiedFindings = append(b.UnverifiedFindings, unverifiedFinding(r, "the identity has no location and is now found in another scope", "scope_changed"))
+			}
 			continue
 		}
 		// This source now reads another server: the object may well exist

@@ -447,3 +447,21 @@ func TestReportMissingParameter(t *testing.T) {
 		t.Errorf("skipped: %+v", res.Skipped)
 	}
 }
+
+// Two blocks that each fail for the scope of the other do not vouch for
+// each other: nothing read the type, and that is not silent.
+func TestReportMissingParameterNotMutual(t *testing.T) {
+	zones, accounts := &Cloudflare.Scopes[1], &Cloudflare.Scopes[0]
+	all := []block{
+		{dsType: "cloudflare_x", label: "by_account_id", scope: accounts, parent: "data.cloudflare_accounts.all", listings: []listing{{resourceType: "cloudflare_x_item", scope: accounts}}},
+		{dsType: "cloudflare_x", label: "by_zone_id", scope: zones, parent: "data.cloudflare_zones.all", listings: []listing{{resourceType: "cloudflare_x_item", scope: zones}}},
+	}
+	res := &Result{}
+	got := reportFailures([]failure{
+		{block: "data.cloudflare_x.by_account_id", message: "missing required zone_id parameter"},
+		{block: "data.cloudflare_x.by_zone_id", message: "missing required account_id parameter"},
+	}, all, map[string]bool{}, Cloudflare, res)
+	if len(got) == 0 && len(res.Skipped) == 0 {
+		t.Error("both failures disappeared: the type is silently complete")
+	}
+}
