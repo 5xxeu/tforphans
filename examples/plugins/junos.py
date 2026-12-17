@@ -21,6 +21,13 @@ Usage (one device per run, with the states of that device):
 agent or config); a file argument is that command's output saved before,
 "-" reads it from stdin.
 
+--target NAME (before the input) names the device in every line, so that a
+baseline kept for several devices does not take an object of fw1 for the
+one of fw2 (two devices often have a prefix list MGMT). NAME is a host name
+or address with an optional port, chosen by you and kept stable (letters,
+digits and . _ : [ ] -); nothing is derived from the ssh argument, which may
+hold a user name and need not be unique.
+
 Junos state does not record the device, so every object is "unverified":
 it matches state only as uncertain unless -plugin-cluster-states says that
 the states given belong to this device.
@@ -39,7 +46,11 @@ import json
 import subprocess
 import sys
 
+import re
+
 SOURCE = "registry.terraform.io/jeremmfr/junos"
+TARGET = ""  # --target: names the device in every line
+TARGET_RE = re.compile(r"[A-Za-z0-9._:\[\]-]{1,260}")
 DEFAULT_INSTANCE = "default"  # the provider's name for the main instance
 
 
@@ -51,14 +62,17 @@ OUT = []  # printed only when the whole configuration was read
 
 
 def emit(rtype, identity, import_id, name):
-    OUT.append(json.dumps({
+    line = {
         "type": rtype,
         "identity": identity,
         "display_name": name,
         "import_id": import_id,
         "provider_source": SOURCE,
         "unverified": True,
-    }, sort_keys=True))
+    }
+    if TARGET:
+        line["target"] = TARGET
+    OUT.append(json.dumps(line, sort_keys=True))
 
 
 def fail(msg):
@@ -94,7 +108,7 @@ def name_of(e):
     # Names may come as {"data": "..."} in some releases.
     if isinstance(n, dict):
         n = n.get("data")
-    if not isinstance(n, (str, int)) or str(n) == "":
+    if type(n) not in (str, int) or str(n) == "":
         raise Shape("name")
     return str(n)
 
@@ -159,17 +173,32 @@ def read(args):
             return sys.stdin.read()
         with open(args[0], encoding="utf-8") as f:
             return f.read()
-    raise RuntimeError("usage: junos.py FILE | - | --ssh [USER@]HOST")
+    raise RuntimeError(USAGE)
 
 
-if len(sys.argv) == 1:
-    # A mistake in the command, not an unreachable device: fail loudly.
-    sys.exit("usage: junos.py FILE | - | --ssh [USER@]HOST")
+USAGE = "usage: junos.py [--target NAME] FILE | - | --ssh [USER@]HOST"
+
+
+def parse_args(argv):
+    """Returns the input arguments; sets TARGET from --target. A mistake in
+    the command, not an unreachable device: fail loudly."""
+    global TARGET
+    args = list(argv)
+    if "--target" in args:
+        i = args.index("--target")
+        if i + 1 >= len(args) or not TARGET_RE.fullmatch(args[i + 1]):
+            sys.exit("junos: --target needs a host name or address with an optional port "
+                     "(letters, digits and . _ : [ ] -, up to 260 characters)\n" + USAGE)
+        TARGET = args[i + 1].lower()  # host names are case-insensitive
+        del args[i:i + 2]
+    if not args:
+        sys.exit(USAGE)
+    return args
 
 
 def main():
     try:
-        data = json.loads(read(sys.argv[1:]))
+        data = json.loads(read(parse_args(sys.argv[1:])))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
         # An error line, not a failed command: the run goes on with the
         # other plugins and reports this device as not checked. Never echo

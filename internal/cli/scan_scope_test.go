@@ -15,6 +15,9 @@ func TestScanScope(t *testing.T) {
 		{Type: "cloudflare_dns_record", Identity: map[string]any{"zone_id": "identity"}},
 		{Type: "cloudflare_dns_record", Attributes: map[string]any{"zone_id": "child"}},
 		{Type: "cloudflare_dns_record", Attributes: map[string]any{"zone_id": "parent"}},
+		// Other providers use the same keys for their own objects.
+		{Type: "aws_route53_record", Attributes: map[string]any{"zone_id": "Z123"}},
+		{Type: "aws_organizations_account", Attributes: map[string]any{"account_id": "111122223333"}},
 	})
 	o := &options{src: sourceOptions{scopeState: true, scanScope: map[string][]string{"account_id": {}, "custom": {"explicit"}}}}
 	got := scanScope(&o.src, dsource.Cloudflare, idx)

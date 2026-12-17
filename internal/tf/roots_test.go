@@ -575,3 +575,39 @@ func TestConfigImportsModuleProviders(t *testing.T) {
 		t.Fatalf("no providers argument: got %+v, %v", got, err)
 	}
 }
+
+// Providers passed to one module call concern that call only: the import
+// into a neighbour keeps the default configuration of its type.
+func TestConfigImportsModuleProvidersPerCall(t *testing.T) {
+	dir := t.TempDir()
+	src := `module "policies" {
+  source = "./policies"
+}
+module "network" {
+  source    = "./network"
+  providers = { aws = aws.other }
+}
+import {
+  to = module.policies.vault_policy.ci
+  id = "ci"
+}
+import {
+  to = module.network["a"].aws_vpc.main
+  id = "vpc-1"
+}
+`
+	os.WriteFile(filepath.Join(dir, "main.tf"), []byte(src), 0o644)
+	got, err := ConfigImports(dir)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	for _, im := range got {
+		want := ""
+		if im.Type == "aws_vpc" {
+			want = ProviderUnknown
+		}
+		if im.Provider != want {
+			t.Errorf("%s: provider %q, want %q", im.Type, im.Provider, want)
+		}
+	}
+}

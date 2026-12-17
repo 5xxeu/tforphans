@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/hex"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,25 @@ func TestListingFingerprint(t *testing.T) {
 	} {
 		if base == ListingFingerprint(args[0], args[1], args[2], args[3], args[4]) {
 			t.Fatalf("configuration ignored: %v", args)
+		}
+	}
+}
+
+// FingerprintBase must give the fingerprints ListingFingerprint gives: they
+// are stored in baselines.
+func TestFingerprintBaseEqualsListingFingerprint(t *testing.T) {
+	configs := []string{"", "list \"x\" \"y\" {\n  provider = aws\n}", "<tag> & \"quote\"   \x00 é世", strings.Repeat("a", 100000)}
+	keys := []string{"", "project=prod", "k=<&>\"\\", " "}
+	for _, c := range configs {
+		b := NewFingerprintBase(c)
+		for _, k := range keys {
+			for _, ws := range []string{"", "prod"} {
+				for _, scan := range []string{"", "cloudflare"} {
+					if got, want := b.Sum(k, "aws", scan, ws), ListingFingerprint(c, k, "aws", scan, ws); got != want {
+						t.Fatalf("config %.20q key %q scan %q workspace %q: %s != %s", c, k, scan, ws, got, want)
+					}
+				}
+			}
 		}
 	}
 }

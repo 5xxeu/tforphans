@@ -53,6 +53,7 @@ func TestJunosPlugin(t *testing.T) {
 		"rpc-error": `{"rpc-error":{"error-message":"permission denied"}}`,
 		"layout":    `{"configuration":{"policy-options":{"prefix-list":[{"name":"p1"}]},"protocols":[{}]}}`,
 		"null":      `{"configuration":{"interfaces":null,"applications":{"application":[{"name":"p1"}]}}}`,
+		"bool":      `{"configuration":{"policy-options":{"prefix-list":[{"name":true}]}}}`,
 		"name":      `{"configuration":{"security":{"zones":{"security-zone":[{"name":{"x":1}}]}}}}`,
 	} {
 		f := filepath.Join(t.TempDir(), "conf.json")
@@ -102,5 +103,51 @@ func TestJunosPluginEmptyConfiguration(t *testing.T) {
 	}
 	if !rep.Summary.Complete || !rep.Summary.DiscoveryComplete {
 		t.Errorf("coverage: %s", &out)
+	}
+}
+
+// --target names the device in every line, and is validated; the ssh
+// argument is never used for it.
+func TestJunosPluginTarget(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not in PATH")
+	}
+	script, cfg := "../../examples/plugins/junos.py", "testdata/junos/config.json"
+	out, err := exec.Command("python3", script, "--target", "FW1.Example:22", cfg).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(out), []byte("\n"))
+	if len(lines) < 3 {
+		t.Fatalf("output: %s", out)
+	}
+	for _, l := range lines[:len(lines)-1] {
+		var v map[string]any
+		if err := json.Unmarshal(l, &v); err != nil || v["target"] != "fw1.example:22" {
+			t.Fatalf("line without the target: %s", l)
+		}
+	}
+	// Without --target nothing changes: no target in the lines.
+	out, err = exec.Command("python3", script, cfg).Output()
+	if err != nil || bytes.Contains(out, []byte(`"target"`)) {
+		t.Fatalf("target without --target: %v\n%s", err, out)
+	}
+	for _, bad := range [][]string{{"--target"}, {"--target", "admin@fw1", cfg}, {"--target", "a b", cfg}, {"--target", "fw1"}} {
+		if err := exec.Command("python3", append([]string{script}, bad...)...).Run(); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+	// A run with a target reads the same objects.
+	report := func(target string) map[string]any {
+		var o, e bytes.Buffer
+		run(context.Background(), []string{"-no-query", "-state", "testdata/junos/terraform.tfstate", "-plugin", "python3 " + script + " --target " + target + " " + cfg, "-format", "json"}, &o, &e)
+		var rep map[string]any
+		if err := json.Unmarshal(o.Bytes(), &rep); err != nil {
+			t.Fatalf("%v\n%s", err, e.String())
+		}
+		return rep["summary"].(map[string]any)
+	}
+	if sum := report("fw1"); sum["live"] != 17.0 {
+		t.Errorf("with a target: %v", sum)
 	}
 }

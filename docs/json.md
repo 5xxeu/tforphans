@@ -156,7 +156,9 @@ for plugins) says what became of it in
 `now uncertain`: state matches it without confirming the account or
 cluster). These take precedence over the listing rules below. A finding
 resolved by those rules gets `no_longer_found`. `tforphans diff` has only
-the two reports and sets no `transition`.
+the two reports and sets no `transition`; it reads `uncertain` of the new
+report, so a finding that moved there is unverified (`now uncertain`), not
+resolved, and the `type_filtered` mark of the listings (below).
 
 `summary.environment` holds the `-environment` name and is omitted without
 it. When the baseline's name differs from the current one (also when only
@@ -236,6 +238,10 @@ listing instance that actually started:
  "scope": {"project": "prod", "region": "", "zone": ""}}
 ```
 
+- `type_filtered`, only when true: `-types` or `-exclude-types` left the
+  type's objects out of this run, so the listing says nothing of them. A
+  baseline comparison (and `diff`) leaves such findings unverified
+  (`type_filtered`) instead of resolved.
 - `source` matches the resource's `source`: its root name or `-scan NAME`.
 - `address` matches the resource's `list_address`, including its `for_each`
   instance key. Scans use the data source address and scope instance key,

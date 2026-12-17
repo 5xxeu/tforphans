@@ -261,3 +261,33 @@ func TestMatchNullRequiredKey(t *testing.T) {
 		t.Errorf("managed: %+v", m)
 	}
 }
+
+// TestMatchLongCompositeKey: the size of a list or object value must not
+// change the result (it used to leave the index at 256 bytes, so the
+// empty list of the unindexed key won and a managed object became an
+// orphan at 257).
+func TestMatchLongCompositeKey(t *testing.T) {
+	for _, n := range []int{10, 251, 252, 253, 254, 300, 5000} {
+		long := strings.Repeat("x", n)
+		other := strings.Repeat("x", n-1) + "y"
+		for _, withIdentity := range []bool{false, true} {
+			in := Instance{Type: "t", Address: "t.a", Attributes: map[string]any{"id": "obj", "parts": []any{long}}}
+			if withIdentity {
+				in.Identity = map[string]any{"id": "obj", "parts": []any{long}}
+			}
+			ix := NewIndex()
+			ix.Add([]Instance{in})
+			r := model.Resource{Type: "t", Identity: map[string]any{"id": "obj", "parts": []any{long}}, RequiredKeys: []string{"id", "parts"}}
+			if m := ix.Match(r); !m.Managed {
+				t.Errorf("n=%d identity=%t: not managed", n, withIdentity)
+			}
+			r.Identity = map[string]any{"id": "obj", "parts": []any{other}}
+			if m := ix.Match(r); m.Managed {
+				t.Errorf("n=%d identity=%t: a value that differs in the last byte matches", n, withIdentity)
+			}
+			if got := ix.Values("t", "parts"); len(got) > 0 && strings.HasPrefix(got[0], "\x01") {
+				t.Errorf("n=%d: Values returns a digest: %q", n, got)
+			}
+		}
+	}
+}

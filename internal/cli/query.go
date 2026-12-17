@@ -223,6 +223,14 @@ func scanRoot(ctx context.Context, o *options, root string, idx *state.Index, su
 		finished[d.Address] = true
 	}
 	queried := map[string][]string{}
+	// What the instances of one block share is computed once: the text of a
+	// generated block holds every combination of its arguments, and the
+	// fingerprint hashes it.
+	type blockText struct {
+		config, provider string
+		base             *report.FingerprintBase
+	}
+	texts := map[string]*blockText{}
 	for _, q := range res.Queried {
 		source := providerSource(q.Address, q.Type)
 		queried[source] = append(queried[source], q.Type)
@@ -231,13 +239,18 @@ func scanRoot(ctx context.Context, o *options, root string, idx *state.Index, su
 		if value, err := strconv.Unquote(key); err == nil {
 			key = value
 		}
-		config, provider := userLists[block].Configuration, userLists[block].Provider
-		if provider == "" {
-			provider = providerOf(q.Address, q.Type)
-		}
-		if generated, ok := byAddress[block]; ok {
-			config = string(generated.HCL(o.src.limit))
-			provider = generated.Ref()
+		bt := texts[block]
+		if bt == nil {
+			bt = &blockText{config: userLists[block].Configuration, provider: userLists[block].Provider}
+			if bt.provider == "" {
+				bt.provider = providerOf(q.Address, q.Type)
+			}
+			if generated, ok := byAddress[block]; ok {
+				bt.config = string(generated.HCL(o.src.limit))
+				bt.provider = generated.Ref()
+			}
+			bt.base = report.NewFingerprintBase(bt.config)
+			texts[block] = bt
 		}
 		complete := finished[q.Address]
 		for _, f := range res.Failed {
@@ -268,7 +281,7 @@ func scanRoot(ctx context.Context, o *options, root string, idx *state.Index, su
 			scope = nil
 		}
 		sum.AddListing(report.Listing{Source: root, Address: q.Address, Provider: source, Type: q.Type,
-			Complete: complete, Scope: scope, Fingerprint: report.ListingFingerprint(config, key, provider, "", workspace)})
+			Complete: complete, Scope: scope, Fingerprint: bt.base.Sum(key, bt.provider, "", workspace)})
 	}
 	sum.MergeProviders(schemas, queried)
 	// What finished counts, not what was planned: a block with

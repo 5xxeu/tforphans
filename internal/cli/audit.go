@@ -141,7 +141,7 @@ func readStates(ctx context.Context, o *options, idx *state.Index, sum *report.S
 		if err != nil {
 			return fmt.Errorf("state %s: %w", state.Redact(src), err)
 		}
-		snapshot, err := state.ParseSnapshot(data, state.Redact(src))
+		snapshot, err := state.ParseExplicit(data, state.Redact(src))
 		if err != nil {
 			return fmt.Errorf("state %s: %w", state.Redact(src), err)
 		}
@@ -356,6 +356,9 @@ func conclude(o *options, idx *state.Index, live []model.Resource, previous *rep
 		return len(o.src.include) > 0 && !o.src.include.Match(typ) || o.src.exclude.Match(typ)
 	}
 	live = slices.DeleteFunc(live, func(r model.Resource) bool { return filtered(r.Type) })
+	for i := range sum.Listings {
+		sum.Listings[i].TypeFiltered = filtered(sum.Listings[i].Type)
+	}
 	scopes := slices.Clone(live) // every source's results, for -v
 	// Every listing that returned an object, also those whose copy dedupe
 	// drops: -baseline looks a finding up under its own listing.
@@ -388,6 +391,10 @@ func conclude(o *options, idx *state.Index, live []model.Resource, previous *rep
 		sum.Failed[i].Classify()
 	}
 	counting, skipped, checks := coverageInputs(o.audit, sum)
+	// Listings that started and all failed checked nothing: Ran counts
+	// them, but no listing finished, no plugin answered, and every failure
+	// is a gap that -strict-api and -strict-ignore do not excuse.
+	sum.AllFailed = sum.Ran > 0 && len(checks) == 0 && len(o.src.plugins) == 0 && len(counting) > 0
 	if sum.APIOff > 0 && o.audit.strictAPI {
 		sum.Notes = append(sum.Notes, fmt.Sprintf("%d listings failed because their API is not enabled: a disabled API can still hold data (Cloud Storage and BigQuery keep theirs), so they count as not checked; if the project does not use those types, name them in -strict-ignore", sum.APIOff))
 	}
@@ -579,6 +586,12 @@ func unverifiedReasons(fs []report.Finding) string {
 // writeImports writes import blocks for the orphans (adopt). While a state
 // could not be read it writes none: its objects would be imported twice.
 func writeImports(ctx context.Context, o *options, idx *state.Index, stateDirs []string, out outcome, sum *report.Summary, stdout, stderr io.Writer) error {
+	if len(sum.UnclassifiedTerragrunt) > 0 && !o.adopt.allowIncomplete {
+		if err := printSummary(stderr, o, *sum, nil); err != nil {
+			return err
+		}
+		return fmt.Errorf("not writing import blocks: %s may be a unit with its own state that was not read, and its objects would be imported a second time; classify it with -terragrunt-unit DIR or -terragrunt-parent DIR, or pass -allow-incomplete", strings.Join(sum.UnclassifiedTerragrunt, ", "))
+	}
 	if len(sum.UnreadStates) > 0 && !o.adopt.allowIncomplete {
 		if err := printSummary(stderr, o, *sum, nil); err != nil {
 			return err
@@ -695,7 +708,7 @@ func exitStatus(o *options, sum report.Summary, shown []model.Resource, baseline
 // nothing is unmanaged.
 func nothingChecked(src *sourceOptions, s report.Summary) bool {
 	// Empty plugin answers without done are recorded as failed sources.
-	return !hasDiscovery(s.Ran, len(src.plugins)) && !src.printQuery
+	return (!hasDiscovery(s.Ran, len(src.plugins)) || s.AllFailed) && !src.printQuery
 }
 
 // hasDiscovery accepts either planned listings or listings that actually ran.

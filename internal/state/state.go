@@ -4,6 +4,8 @@ package state
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +62,18 @@ type rawState struct {
 func Parse(data []byte) ([]Instance, error) {
 	s, err := ParseSnapshot(data, "")
 	return s.Instances, err
+}
+
+// ParseExplicit is ParseSnapshot for a state the user named (-state: file,
+// stdin, https, S3). An empty document is an error there: it is what a
+// failed `terraform state pull > file` leaves, and reading it as a state
+// with no resources would let adopt write imports for objects that are
+// managed. `terraform state pull` of a new root alone may be empty.
+func ParseExplicit(data []byte, source string) (Snapshot, error) {
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return Snapshot{}, &model.ResponseError{Err: errors.New("state is empty (zero bytes or only whitespace); a valid empty state is {\"version\":4,\"resources\":[]}")}
+	}
+	return ParseSnapshot(data, source)
 }
 
 // ParseSnapshot reads a raw state and retains its provenance.
@@ -463,10 +477,21 @@ func (ix *Index) RootAddresses() map[string]bool { return ix.root }
 // Values returns the distinct values of a top-level identity key or
 // attribute (zone_id) of the instances of a type ("" for all), sorted.
 func (ix *Index) Values(typ, key string) []string {
+	return ix.values(func(t string) bool { return typ == "" || t == typ }, key)
+}
+
+// ValuesWithPrefix is Values over the types that start with prefix (a
+// provider's types: "cloudflare_"), so that a zone_id of another provider
+// in the same state is not taken for one of this provider.
+func (ix *Index) ValuesWithPrefix(prefix, key string) []string {
+	return ix.values(func(t string) bool { return strings.HasPrefix(t, prefix) }, key)
+}
+
+func (ix *Index) values(typeOK func(string) bool, key string) []string {
 	seen := map[string]bool{}
 	for k := range ix.byValue {
 		parts := strings.SplitN(k, "\x00", 3)
-		if len(parts) == 3 && parts[1] == key && (typ == "" || parts[0] == typ) {
+		if len(parts) == 3 && parts[1] == key && typeOK(parts[0]) && !strings.HasPrefix(parts[2], "\x01sha256:") {
 			seen[parts[2]] = true
 		}
 	}
@@ -508,16 +533,17 @@ func (ix *Index) Add(instances []Instance) {
 			ix.root[addr] = true
 		}
 		seen := map[string]bool{}
-		for i, m := range []map[string]any{in.Identity, in.Attributes} {
+		for _, m := range []map[string]any{in.Identity, in.Attributes} {
 			for k, v := range m {
 				// Identities can hold lists; short list or object
 				// attributes are indexed too, large ones would only cost
 				// memory. Scalars (long Azure IDs included) always are.
 				s, ok := model.Scalar(v)
 				if !ok {
-					if s, ok = model.Canonical(v); !ok || (i == 1 && len(s) > 256) {
+					if s, ok = model.Canonical(v); !ok {
 						continue
 					}
+					s = longComposite(s)
 				}
 				if s == "" {
 					continue
@@ -530,6 +556,19 @@ func (ix *Index) Add(instances []Instance) {
 			}
 		}
 	}
+}
+
+// longComposite is the index form of a list or object value: long ones are
+// kept as a digest (the candidates are compared exactly afterwards), so a
+// value is found whatever its size and the index stays small. Without it a
+// value over the limit was not indexed and its empty list, the shortest,
+// hid every candidate: 256 bytes managed, 257 an orphan.
+func longComposite(s string) string {
+	if len(s) <= 256 {
+		return s
+	}
+	sum := sha256.Sum256([]byte(s))
+	return "\x01sha256:" + hex.EncodeToString(sum[:])
 }
 
 // Match is the result of looking a live object up in state.
@@ -609,6 +648,7 @@ func (ix *Index) nearby(r model.Resource, limit int) []Rejection {
 			v, ok := model.Scalar(as.Identity[k])
 			if !ok {
 				v, ok = model.Canonical(as.Identity[k])
+				v = longComposite(v)
 			}
 			if !ok || v == "" {
 				continue
@@ -991,6 +1031,9 @@ func (ix *Index) candidates(typ string, r model.Resource) []*Instance {
 			v, ok := model.Canonical(r.Identity[k])
 			if !ok || v == "" && emptyIsUnknown[k] {
 				continue
+			}
+			if _, scalar := model.Scalar(r.Identity[k]); !scalar {
+				v = longComposite(v)
 			}
 			list := ix.byValue[typ+"\x00"+k+"\x00"+v]
 			if !found || len(list) < len(best) {

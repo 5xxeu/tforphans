@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/5xxeu/tforphans/internal/model"
 )
@@ -88,5 +89,91 @@ func TestDiffTextLimits(t *testing.T) {
 		if strings.Contains(buf.String(), "thing_09") != verbose || strings.Contains(buf.String(), "and 2 more") == verbose {
 			t.Fatalf("verbose=%t: %s", verbose, buf.String())
 		}
+	}
+}
+
+// TestDiffUncertainAndFilteredTypes: a finding that moved to `uncertain`,
+// or whose type -types left out, is not resolved by diff.
+func TestDiffUncertainAndFilteredTypes(t *testing.T) {
+	r := func(id string) model.Resource {
+		return model.Resource{Type: "thing", Identity: map[string]any{"id": id}, Source: "infra", ListAddress: "list.thing.a"}
+	}
+	listing := func(filtered bool) []Listing {
+		return []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}, TypeFiltered: filtered}}
+	}
+	old := Snapshot{Orphans: []model.Resource{r("moved"), r("gone")}, Summary: Summary{Listings: listing(false)}}
+	current := Snapshot{
+		Uncertain: []Uncertain{{Resource: r("moved"), StateAddress: "thing.x"}},
+		Summary:   Summary{Listings: listing(false)},
+	}
+	d := CompareSnapshots(old, current)
+	if len(d.Resolved) != 1 || d.Resolved[0].Identity["id"] != "gone" {
+		t.Errorf("resolved: %+v", d.Resolved)
+	}
+	if len(d.Unverified) != 1 || d.Unverified[0].Identity["id"] != "moved" || d.Unverified[0].Reason != "now uncertain" || d.Unverified[0].Transition != "" {
+		t.Errorf("unverified: %+v", d.Unverified)
+	}
+	// -exclude-types: the listing ran, the objects were dropped.
+	current = Snapshot{Summary: Summary{Listings: listing(true)}}
+	d = CompareSnapshots(old, current)
+	if len(d.Resolved) != 0 || len(d.Unverified) != 2 || d.Unverified[0].ReasonCode != "type_filtered" {
+		t.Errorf("filtered type: resolved %+v unverified %+v", d.Resolved, d.Unverified)
+	}
+}
+
+// A report that repeats one uncertain object must not make diff quadratic.
+func TestDiffRepeatedUncertainIsCheap(t *testing.T) {
+	r := model.Resource{Type: "thing", Identity: map[string]any{"id": "x"}, Source: "infra", ListAddress: "list.thing.a"}
+	l := []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}}}
+	const n = 100000
+	old := Snapshot{Orphans: make([]model.Resource, n), Summary: Summary{Listings: l}}
+	current := Snapshot{Uncertain: make([]Uncertain, n), Summary: Summary{Listings: l}}
+	for i := range n {
+		old.Orphans[i] = r
+		current.Uncertain[i] = Uncertain{Resource: r, StateAddress: fmt.Sprintf("thing.x[%d]", i)}
+	}
+	start := time.Now()
+	d := CompareSnapshots(old, current)
+	if took := time.Since(start); took > 60*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(d.Resolved) != 0 || len(d.Unverified) != n {
+		t.Errorf("resolved %d unverified %d", len(d.Resolved), len(d.Unverified))
+	}
+}
+
+// Many uncertain entries that differ only in provider must not make diff
+// quadratic either, and the provider rule stays: "" fits every provider,
+// another family does not.
+func TestDiffUncertainProviders(t *testing.T) {
+	mk := func(provider string) model.Resource {
+		return model.Resource{Type: "thing", Identity: map[string]any{"id": "x"}, Source: "infra", ListAddress: "list.thing.a", ProviderSource: provider}
+	}
+	l := []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}}}
+	const n = 100000
+	old := Snapshot{Orphans: make([]model.Resource, n), Summary: Summary{Listings: l}}
+	current := Snapshot{Uncertain: make([]Uncertain, n), Summary: Summary{Listings: l}}
+	for i := range n {
+		old.Orphans[i] = mk(fmt.Sprintf("registry.terraform.io/acme/p%d", i))
+		current.Uncertain[i] = Uncertain{Resource: mk(fmt.Sprintf("registry.terraform.io/acme/p%d", i)), StateAddress: "thing.x"}
+	}
+	start := time.Now()
+	d := CompareSnapshots(old, current)
+	if took := time.Since(start); took > 60*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(d.Resolved) != 0 || len(d.Unverified) != n {
+		t.Errorf("resolved %d unverified %d", len(d.Resolved), len(d.Unverified))
+	}
+	// Another provider family does not vouch for the finding.
+	d = CompareSnapshots(Snapshot{Orphans: []model.Resource{mk("acme/a")}, Summary: Summary{Listings: l}},
+		Snapshot{Uncertain: []Uncertain{{Resource: mk("acme/b")}}, Summary: Summary{Listings: l}})
+	if len(d.Resolved) != 1 {
+		t.Errorf("another provider: %+v", d)
+	}
+	d = CompareSnapshots(Snapshot{Orphans: []model.Resource{mk("acme/a")}, Summary: Summary{Listings: l}},
+		Snapshot{Uncertain: []Uncertain{{Resource: mk("")}}, Summary: Summary{Listings: l}})
+	if len(d.Unverified) != 1 {
+		t.Errorf("unknown provider fits every one: %+v", d)
 	}
 }

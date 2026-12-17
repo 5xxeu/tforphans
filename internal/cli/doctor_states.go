@@ -70,7 +70,7 @@ func (d *doctorReport) states(ctx context.Context, o *options, roots []string) [
 				if err != nil {
 					return v, err
 				}
-				snapshot, err := state.ParseSnapshot(raw, state.Redact(src))
+				snapshot, err := state.ParseExplicit(raw, state.Redact(src))
 				if err == nil {
 					v.n = 1
 					v.snapshots = []state.Snapshot{snapshot}

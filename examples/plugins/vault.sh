@@ -62,13 +62,22 @@ fail() {
 	jq -nc --arg e "$1" '{error: $e}'
 }
 
+# jq -s runs even on a blank response. Require one document before
+# applying filters that can legitimately select no resources.
+entries='if length == 1 and (.[0].data | type == "object")
+	then .[0].data | to_entries[]
+	else error("expected one response with a data object") end'
+names='if length == 1 and (.[0] | type == "array") and (.[0] | all(.[]; type == "string" and length > 0))
+	then .[0][]
+	else error("expected one array of names") end'
+
 # emit WHAT JSON FILTER [JQ ARGS]: the lines FILTER makes of JSON, or, if
 # jq fails, an error line and nothing else (sh has no pipefail, so its
 # status is checked here).
 emit() {
 	what=$1 in=$2
 	shift 2
-	if lines=$(printf '%s' "$in" | jq -c "$@" 2>"$err"); then
+	if lines=$(printf '%s' "$in" | jq -sc "$@" 2>"$err"); then
 		[ -z "$lines" ] || printf '%s\n' "$lines" | withtarget
 	else
 		fail "$what: unexpected output: $(cat "$err")"
@@ -79,7 +88,7 @@ emit() {
 roles() {
 	if out=$(vault list -format=json "auth/$1/role" 2>"$err"); then
 		emit "list auth/$1/role" "$out" --arg p "$1" --arg t "$2" \
-			'.[] | ("auth/" + $p + "/role/" + .) as $id | {type: $t, identity: {id: $id}, display_name: $id, import_id: $id, unverified: true}'
+			"$names"' | ("auth/" + $p + "/role/" + .) as $id | {type: $t, identity: {id: $id}, display_name: $id, import_id: $id, unverified: true}'
 		return
 	fi
 	case $(cat "$err") in
@@ -90,7 +99,7 @@ roles() {
 
 if auth=$(vault read -format=json sys/auth 2>"$err"); then
 	# One compact JSON object per line; jq escapes anything inside names.
-	if mounts=$(printf '%s' "$auth" | jq -c '.data | to_entries[] | select(.value.type != "token")
+	if mounts=$(printf '%s' "$auth" | jq -sc "$entries"' | select(.value.type != "token")
 		| {path: (.key | rtrimstr("/")), type: .value.type}' 2>"$err"); then
 		printf '%s\n' "$mounts" |
 			while IFS= read -r mount; do
@@ -121,7 +130,7 @@ else
 fi
 
 if out=$(vault read -format=json sys/mounts 2>"$err"); then
-	emit "read sys/mounts" "$out" '.data | to_entries[]
+	emit "read sys/mounts" "$out" "$entries"'
 		| select(.value.type | IN("system", "cubbyhole", "identity") | not)
 		| (.key | rtrimstr("/")) as $id
 		| {type: "vault_mount", identity: {id: $id}, display_name: $id, import_id: $id, unverified: true}'
@@ -130,7 +139,7 @@ else
 fi
 
 if out=$(vault policy list -format=json 2>"$err"); then
-	emit "list policies" "$out" '.[] | select(. != "default" and . != "root")
+	emit "list policies" "$out" "$names"' | select(. != "default" and . != "root")
 		| {type: "vault_policy", identity: {id: .}, display_name: ., import_id: ., unverified: true}'
 else
 	fail "list policies: $(cat "$err")"

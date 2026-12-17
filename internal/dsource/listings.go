@@ -14,7 +14,15 @@ import (
 func scanListings(a Adapter, blocks, all []block, instances map[string][]string, failures []tf.Failure, scope map[string][]string) []report.Listing {
 	var out []report.Listing
 	seen := map[[2]string]bool{}
-	add := func(b block, address, key, typ string, complete bool) {
+	// The text of a block, and the part of its fingerprint that does not
+	// depend on the instance, are computed once per block: a block over
+	// many parents has one instance each.
+	type rendered struct {
+		text string
+		base *report.FingerprintBase
+	}
+	cache := map[[2]int]*rendered{}
+	add := func(id [2]int, b block, address, key, typ string, complete bool) {
 		if b.hidden {
 			return
 		}
@@ -28,7 +36,12 @@ func scanListings(a Adapter, blocks, all []block, instances map[string][]string,
 				complete = false
 			}
 		}
-		text := strings.TrimSpace(string(renderBlocks([]block{b})))
+		r := cache[id]
+		if r == nil {
+			text := strings.TrimSpace(string(renderBlocks([]block{b})))
+			r = &rendered{text, report.NewFingerprintBase(text)}
+			cache[id] = r
+		}
 		scopeKey, _ := json.Marshal(struct {
 			Instance string              `json:"instance"`
 			Scope    map[string][]string `json:"scope"`
@@ -40,16 +53,16 @@ func scanListings(a Adapter, blocks, all []block, instances map[string][]string,
 		provider, _, _ := strings.Cut(b.dsType, "_")
 		out = append(out, report.Listing{Source: "-scan " + a.Name, Address: address,
 			Provider: a.Provider, Type: typ, Complete: complete, Scope: confirmed,
-			Fingerprint: report.ListingFingerprint(text, string(scopeKey), provider, a.Name, "")})
+			Fingerprint: r.base.Sum(string(scopeKey), provider, a.Name, "")})
 	}
-	for _, b := range blocks {
+	for bi, b := range blocks {
 		for _, key := range instances[b.addr()] {
 			for _, l := range b.listings {
 				address := b.addr()
 				if b.scope != nil {
 					address += "[" + strconv.Quote(key) + "]"
 				}
-				add(b, address, key, l.resourceType, true)
+				add([2]int{0, bi}, b, address, key, l.resourceType, true)
 			}
 		}
 	}
@@ -59,11 +72,11 @@ func scanListings(a Adapter, blocks, all []block, instances map[string][]string,
 		}
 		address, rawKey, _ := strings.Cut(f.Address, "[")
 		key, _ := strconv.Unquote(strings.TrimSuffix(rawKey, "]"))
-		for _, b := range all {
+		for bi, b := range all {
 			if b.addr() == address {
 				for _, l := range b.listings {
 					if l.resourceType == f.Type {
-						add(b, f.Address, key, l.resourceType, false)
+						add([2]int{1, bi}, b, f.Address, key, l.resourceType, false)
 					}
 				}
 			}

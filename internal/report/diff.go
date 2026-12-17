@@ -46,7 +46,40 @@ type EnvironmentChange struct {
 var diffCounters = []string{"live", "managed", "uncertain", "ignored", "orphans", "states", "queried_types"}
 
 func CompareSnapshots(old, current Snapshot) Diff {
-	marked, b := Compare(old.Orphans, current.Orphans, old.Summary, current.Summary)
+	// The report knows what the run saw besides its orphans: uncertain
+	// objects (a finding that moved there is not gone) and the types that
+	// -types left out (their listings ran but say nothing of them).
+	var seen []Seen
+	// A crafted report may repeat one object many times, and every old
+	// finding walks the list of its key: one entry per object is enough.
+	type seenID struct {
+		key                       findingKey
+		source, address, provider string
+	}
+	dup := map[seenID]bool{}
+	for _, u := range current.Uncertain {
+		if k, ok := keyFinding(u.Resource); ok {
+			id := seenID{k, u.Source, u.ListAddress, u.ProviderSource}
+			if dup[id] {
+				continue
+			}
+			dup[id] = true
+		}
+		seen = append(seen, Seen{Resource: u.Resource, Status: BecameUnsure, StateAddress: u.StateAddress})
+	}
+	filteredTypes := map[string]bool{}
+	for _, l := range current.Summary.Listings {
+		if l.TypeFiltered {
+			filteredTypes[l.Type] = true
+		}
+	}
+	marked, b := compare(old.Orphans, current.Orphans, old.Summary, current.Summary, seen, func(typ string) bool { return filteredTypes[typ] }, false)
+	// diff has two reports and no run: it sets no transition.
+	for _, list := range [][]Finding{b.ResolvedFindings, b.UnverifiedFindings} {
+		for i := range list {
+			list[i].Transition = ""
+		}
+	}
 	d := Diff{
 		Added: []model.Resource{}, Resolved: b.ResolvedFindings, Unverified: b.UnverifiedFindings,
 		Counters: map[string]CounterChange{}, CoverageChanges: []CoverageChange{},

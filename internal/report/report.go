@@ -380,6 +380,10 @@ type Summary struct {
 	// listed: what was actually checked, unlike Queried, which counts
 	// blocks (a block with for_each = {} runs nothing).
 	Ran int `json:"-"`
+	// AllFailed is set when listings ran but none finished and every
+	// failure counts as a gap (after -strict-api and -strict-ignore): the
+	// run checked nothing, whatever Ran says.
+	AllFailed bool `json:"-"`
 	// Checks are the listings that ran to the end, with or without
 	// results.
 	Checks   []tf.Check   `json:"-"`

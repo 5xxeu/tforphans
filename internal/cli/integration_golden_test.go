@@ -30,7 +30,8 @@ func TestIntegrationGoldenIncompleteCoverage(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FAKE_FAIL", "thing:Error 403: permission denied on resource")
 	code, stdout, stderr := runTool("-types", "fake_thing,fake_zoned", "-format", "json")
-	if code != exitOK || !strings.Contains(stderr, "coverage: INCOMPLETE") {
+	// Every listing failed here, which is an error (the report is printed).
+	if code != exitError || !strings.Contains(stderr, "coverage: INCOMPLETE") {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
 	var out struct {
