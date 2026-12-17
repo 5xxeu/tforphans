@@ -633,11 +633,21 @@ func (q Query) HCL(limit int) []byte {
 		b.WriteString("  }\n")
 	} else if len(q.Args) > 0 {
 		b.WriteString("  for_each = {\n")
+		// The position of a value in its list, found once, not per combination.
+		position := make([]map[string]int, len(q.Args))
+		for i, a := range q.Args {
+			if a.positional() {
+				position[i] = make(map[string]int, len(a.Values))
+				for j := len(a.Values) - 1; j >= 0; j-- {
+					position[i][a.Values[j]] = j + 1 // the first of equal values wins
+				}
+			}
+		}
 		for _, combo := range product(q.Args) {
 			var key, fields []string
 			for i, a := range q.Args {
 				if a.positional() {
-					key = append(key, fmt.Sprintf("%s=#%d", a.Name, slices.Index(a.Values, combo[i])+1))
+					key = append(key, fmt.Sprintf("%s=#%d", a.Name, position[i][combo[i]]))
 				} else {
 					key = append(key, a.Name+"="+combo[i])
 				}
