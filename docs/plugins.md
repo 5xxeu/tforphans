@@ -96,6 +96,13 @@ ssh admin@fw1 'show configuration | display json | no-more' > "$cfg"
 tforphans -no-query -state-roots junos/fw1 -plugin 'python3 examples/plugins/junos.py "$cfg"'
 ```
 
+`--target NAME` (before the input) puts the device name into every line, so
+that a baseline kept for several devices does not take an object of `fw1`
+for the one of `fw2` (two devices often have a prefix list `MGMT`). NAME is a
+host name or address with an optional port that you choose and keep stable;
+nothing is derived from the ssh argument, which may hold a user name and
+need not be unique. Without it the lines carry no target, as before.
+
 Junos state does not record the device, so every object is `unverified`:
 pass `-plugin-cluster-states` only when the states given are those of that
 one device. Only names leave the script; the configuration (with its `$9$`
