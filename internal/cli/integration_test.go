@@ -934,6 +934,23 @@ func TestIntegrationAPIOff(t *testing.T) {
 	}
 }
 
+// TestIntegrationAllListingsFailed: a run whose every listing failed (and
+// no failure is excused) is an error without -strict, as documented.
+func TestIntegrationAllListingsFailed(t *testing.T) {
+	_, root := setup(t)
+	write(t, filepath.Join(root, "main.tf"), "terraform {\n  required_providers {\n    fake = { source = \"example.com/fake/fake\" }\n  }\n}\n")
+	t.Chdir(root)
+	t.Setenv("FAKE_FAIL", "thing:Error 403: permission denied on resource")
+	code, _, stderr := runTool("-types", "fake_thing")
+	if code != exitError || !strings.Contains(stderr, "every listing failed") {
+		t.Errorf("all failed: exit %d\n%s", code, stderr)
+	}
+	// An excused failure is no gap, so the run is not an error.
+	if code, _, stderr := runTool("-types", "fake_thing", "-strict-ignore", "fake_thing"); code != exitOK {
+		t.Errorf("-strict-ignore: exit %d\n%s", code, stderr)
+	}
+}
+
 // TestIntegrationStrictIgnore: failures and missing arguments of types
 // named in -strict-ignore are reported but are no gap.
 func TestIntegrationStrictIgnore(t *testing.T) {

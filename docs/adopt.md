@@ -37,7 +37,12 @@ fully listed (objects of those types may be missing). Import blocks of
 scoped objects say where the object lives (`# in zone example.com`). When a
 state could not be read, `adopt` writes nothing: its objects would show as
 unmanaged and be imported a second time. Fix the access, or pass
-`-allow-incomplete`.
+`-allow-incomplete`. The same holds for a `terragrunt.hcl` that may be a
+unit with its own state and is not classified yet (`-terragrunt-unit DIR` or
+`-terragrunt-parent DIR`). A `-state` that is empty (zero bytes or only
+white space, what a failed `terraform state pull > file` leaves) is an
+error, not a state without resources; a valid empty state is
+`{"version":4,"resources":[]}`.
 
 Terraform before 1.16 generates resources without their `provider` and
 accepts `provider` in an import block only while the configuration is still

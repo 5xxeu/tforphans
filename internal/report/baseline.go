@@ -17,8 +17,9 @@ import (
 
 // Snapshot is a previous JSON report, used without running discovery.
 type Snapshot struct {
-	Orphans []model.Resource
-	Summary Summary
+	Orphans   []model.Resource
+	Uncertain []Uncertain
+	Summary   Summary
 }
 
 func ReadSnapshot(ctx context.Context, path string, maxSize int64) (*Snapshot, error) {
@@ -40,6 +41,7 @@ func ReadSnapshot(ctx context.Context, path string, maxSize int64) (*Snapshot, e
 	var doc *struct {
 		SchemaVersion int             `json:"schema_version"`
 		Orphans       json.RawMessage `json:"orphans"`
+		Uncertain     []Uncertain     `json:"uncertain"`
 		Summary       Summary         `json:"summary"`
 	}
 	if err := model.DecodeJSON(data, &doc); err != nil {
@@ -54,7 +56,7 @@ func ReadSnapshot(ctx context.Context, path string, maxSize int64) (*Snapshot, e
 	if b := bytes.TrimSpace(doc.Orphans); len(b) == 0 || b[0] != '[' {
 		return nil, fmt.Errorf("%s: orphans must be an array", path)
 	}
-	out := &Snapshot{Summary: doc.Summary}
+	out := &Snapshot{Summary: doc.Summary, Uncertain: doc.Uncertain}
 	if err := model.DecodeJSON(doc.Orphans, &out.Orphans); err != nil {
 		return nil, fmt.Errorf("%s: orphans: %w", path, err)
 	}
@@ -315,7 +317,7 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 			return d, true
 		}
 		sc := idx[key].Scope
-		if len(sc) == 0 {
+		if !scopeConfirmed(sc) {
 			return [sha256.Size]byte{}, false
 		}
 		d := sha256.Sum256([]byte(ScopeText(sc)))
@@ -474,7 +476,7 @@ func missingReason(r model.Resource, old, current map[[2]string]Listing) (string
 	if now.Fingerprint != before.Fingerprint {
 		return "listing configuration changed", "configuration_changed"
 	}
-	if before.Scope == nil || now.Scope == nil {
+	if !scopeConfirmed(before.Scope) || !scopeConfirmed(now.Scope) {
 		return "listing scope not confirmed", "scope_unverified"
 	}
 	if !maps.Equal(before.Scope, now.Scope) {
@@ -487,4 +489,23 @@ func unverifiedFinding(r model.Resource, reason, code string) Finding {
 	f := finding(r, reason)
 	f.ReasonDetails = model.Reason(code)
 	return f
+}
+
+// scopeConfirmed reports whether a listing's scope says where it looked. A
+// scope whose values are all empty (the identity data source answered
+// project "", region "", zone "") confirms nothing, and neither does one
+// with an empty project: two such listings may look at different projects.
+func scopeConfirmed(sc map[string]string) bool {
+	if len(sc) == 0 {
+		return false
+	}
+	if p, ok := sc["project"]; ok && p == "" {
+		return false
+	}
+	for _, v := range sc {
+		if v != "" {
+			return true
+		}
+	}
+	return false
 }

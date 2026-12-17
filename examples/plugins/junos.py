@@ -94,7 +94,7 @@ def name_of(e):
     # Names may come as {"data": "..."} in some releases.
     if isinstance(n, dict):
         n = n.get("data")
-    if not isinstance(n, (str, int)) or str(n) == "":
+    if type(n) not in (str, int) or str(n) == "":
         raise Shape("name")
     return str(n)
 

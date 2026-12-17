@@ -19,6 +19,10 @@ type Listing struct {
 	Complete    bool              `json:"complete"`
 	Fingerprint string            `json:"fingerprint"`
 	Scope       map[string]string `json:"scope,omitempty"`
+	// TypeFiltered: -types or -exclude-types left the type's objects out
+	// of this run's results. The listing ran, but it says nothing of them,
+	// which only the run itself knew (diff reads it back).
+	TypeFiltered bool `json:"type_filtered,omitempty"`
 }
 
 // ListingFingerprint hashes the configuration as written, without evaluating

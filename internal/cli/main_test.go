@@ -1229,3 +1229,24 @@ func TestMergeScopesOverflow(t *testing.T) {
 		t.Errorf("got %d scopes, dropped %d", len(got), dropped)
 	}
 }
+
+// TestEmptyStateFileIsError: a zero byte -state is what a failed export
+// leaves; it must not read as a state without resources.
+func TestEmptyStateFileIsError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.tfstate")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	plugin := `printf '%s\n' '{"type":"x_y","identity":{"id":"a"}}' '{"done":true}'`
+	for _, argv := range [][]string{
+		{"-no-config", "-no-query", "-state", path, "-plugin", plugin},
+		{"adopt", "-no-config", "-no-query", "-state", path, "-plugin", plugin},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run(context.Background(), argv, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "state is empty") || stdout.Len() > 0 {
+			t.Errorf("%v: exit %d\nstdout: %s\nstderr: %s", argv, code, stdout.String(), stderr.String())
+		}
+	}
+}

@@ -832,3 +832,18 @@ func TestManagedCompositeIsNotItsJSONString(t *testing.T) {
 		t.Error("equal lists did not match")
 	}
 }
+
+func TestParseExplicitRejectsEmpty(t *testing.T) {
+	for _, in := range []string{"", " \n\t"} {
+		if _, err := ParseExplicit([]byte(in), "x"); err == nil {
+			t.Errorf("%q: no error", in)
+		}
+		// state pull of a new root alone may be empty.
+		if _, err := ParseSnapshot([]byte(in), "x"); err != nil {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+	if _, err := ParseExplicit([]byte(`{"version":4,"resources":[]}`), "x"); err != nil {
+		t.Errorf("valid empty state: %v", err)
+	}
+}

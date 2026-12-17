@@ -90,3 +90,32 @@ func TestDiffTextLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffUncertainAndFilteredTypes: a finding that moved to `uncertain`,
+// or whose type -types left out, is not resolved by diff.
+func TestDiffUncertainAndFilteredTypes(t *testing.T) {
+	r := func(id string) model.Resource {
+		return model.Resource{Type: "thing", Identity: map[string]any{"id": id}, Source: "infra", ListAddress: "list.thing.a"}
+	}
+	listing := func(filtered bool) []Listing {
+		return []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}, TypeFiltered: filtered}}
+	}
+	old := Snapshot{Orphans: []model.Resource{r("moved"), r("gone")}, Summary: Summary{Listings: listing(false)}}
+	current := Snapshot{
+		Uncertain: []Uncertain{{Resource: r("moved"), StateAddress: "thing.x"}},
+		Summary:   Summary{Listings: listing(false)},
+	}
+	d := CompareSnapshots(old, current)
+	if len(d.Resolved) != 1 || d.Resolved[0].Identity["id"] != "gone" {
+		t.Errorf("resolved: %+v", d.Resolved)
+	}
+	if len(d.Unverified) != 1 || d.Unverified[0].Identity["id"] != "moved" || d.Unverified[0].Reason != "now uncertain" || d.Unverified[0].Transition != "" {
+		t.Errorf("unverified: %+v", d.Unverified)
+	}
+	// -exclude-types: the listing ran, the objects were dropped.
+	current = Snapshot{Summary: Summary{Listings: listing(true)}}
+	d = CompareSnapshots(old, current)
+	if len(d.Resolved) != 0 || len(d.Unverified) != 2 || d.Unverified[0].ReasonCode != "type_filtered" {
+		t.Errorf("filtered type: resolved %+v unverified %+v", d.Resolved, d.Unverified)
+	}
+}

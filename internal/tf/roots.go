@@ -611,6 +611,8 @@ type Import struct {
 	// IdentityComposite names the Identity values that are lists or objects
 	// (Canonical writes those as JSON, which a string can hold too).
 	IdentityComposite map[string]bool
+	// module is the module call the block imports through, "" for none.
+	module string
 }
 
 var (
@@ -636,7 +638,7 @@ func ConfigImports(dir string) ([]Import, error) {
 	}
 	var out []Import
 	resourceProvider := map[string]string{} // "type.name" to the provider argument
-	moduleProviders := false                // a module call passes providers
+	moduleProviders := map[string]bool{}    // module calls that pass providers
 	// Terraform loads override files after the others, and an argument there
 	// replaces the one of the block it overrides.
 	slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
@@ -668,7 +670,7 @@ func ConfigImports(dir string) ([]Import, error) {
 		for _, b := range content.Blocks {
 			if b.Type == "module" {
 				if _, ok := mustContent(b.Body, providersArg).Attributes["providers"]; ok {
-					moduleProviders = true
+					moduleProviders[b.Labels[0]] = true
 				}
 				continue
 			}
@@ -687,8 +689,8 @@ func ConfigImports(dir string) ([]Import, error) {
 			if typ == "" {
 				continue
 			}
-			im := Import{Dir: dir, Type: typ}
-			if !module {
+			im := Import{Dir: dir, Type: typ, module: module}
+			if module == "" {
 				im.To = typ + "." + name
 			}
 			if a, ok := attrs.Attributes["provider"]; ok {
@@ -714,7 +716,7 @@ func ConfigImports(dir string) ([]Import, error) {
 	for i := range out {
 		if out[i].Provider == "" && out[i].To != "" {
 			out[i].Provider = resourceProvider[out[i].To]
-		} else if out[i].Provider == "" && moduleProviders {
+		} else if out[i].Provider == "" && moduleProviders[out[i].module] {
 			out[i].Provider = ProviderUnknown
 		}
 	}
@@ -764,10 +766,11 @@ func emptyForEach(expr hcl.Expression) bool {
 var ident = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 // importTarget returns the resource type and name an import block's to
-// points at, and whether that is inside a child module. Instance keys of
+// points at, and the name of the module call it goes through ("" for the
+// root module itself). Instance keys of
 // the resource and of module calls are dropped: they may be expressions
 // (each.key), which are read from the source text.
-func importTarget(expr hcl.Expression, src []byte) (module bool, typ, name string) {
+func importTarget(expr hcl.Expression, src []byte) (module, typ, name string) {
 	var parts []string
 	if tr, diags := hcl.AbsTraversalForExpr(expr); !diags.HasErrors() {
 		for _, step := range tr {
@@ -779,25 +782,28 @@ func importTarget(expr hcl.Expression, src []byte) (module bool, typ, name strin
 			case hcl.TraverseIndex:
 				// An instance key.
 			default:
-				return false, "", ""
+				return "", "", ""
 			}
 		}
 	} else {
 		r := expr.Range()
 		if r.End.Byte > len(src) {
-			return false, "", ""
+			return "", "", ""
 		}
 		text := strings.Trim(strings.TrimSpace(string(src[r.Start.Byte:r.End.Byte])), `"`)
 		parts = strings.Split(dropIndexes(text), ".")
 	}
 	for len(parts) > 2 && parts[0] == "module" {
 		if !ident.MatchString(parts[1]) {
-			return false, "", ""
+			return "", "", ""
 		}
-		parts, module = parts[2:], true
+		if module == "" {
+			module = parts[1] // the call in this module; deeper ones are its own
+		}
+		parts = parts[2:]
 	}
 	if len(parts) != 2 || !ident.MatchString(parts[0]) || !ident.MatchString(parts[1]) {
-		return false, "", ""
+		return "", "", ""
 	}
 	return module, parts[0], parts[1]
 }

@@ -53,6 +53,7 @@ func TestJunosPlugin(t *testing.T) {
 		"rpc-error": `{"rpc-error":{"error-message":"permission denied"}}`,
 		"layout":    `{"configuration":{"policy-options":{"prefix-list":[{"name":"p1"}]},"protocols":[{}]}}`,
 		"null":      `{"configuration":{"interfaces":null,"applications":{"application":[{"name":"p1"}]}}}`,
+		"bool":      `{"configuration":{"policy-options":{"prefix-list":[{"name":true}]}}}`,
 		"name":      `{"configuration":{"security":{"zones":{"security-zone":[{"name":{"x":1}}]}}}}`,
 	} {
 		f := filepath.Join(t.TempDir(), "conf.json")

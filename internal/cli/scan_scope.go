@@ -19,7 +19,7 @@ func scanScope(src *sourceOptions, a dsource.Adapter, idx *state.Index) map[stri
 			if _, ok := scope[sc.Arg]; !ok {
 				// Parent objects (zones) are in state under their own
 				// id; their children carry it as zone_id.
-				vals := idx.Values("", sc.Arg)
+				vals := idx.ValuesWithPrefix(a.Name+"_", sc.Arg)
 				for _, v := range idx.Values(strings.TrimSuffix(sc.Parent, "s"), "id") {
 					if !slices.Contains(vals, v) {
 						vals = append(vals, v)

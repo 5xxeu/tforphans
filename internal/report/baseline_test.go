@@ -499,3 +499,27 @@ func TestBaselineScopeIsReadOncePerListing(t *testing.T) {
 		t.Errorf("%d findings took %s: the scope is read per finding", n, d)
 	}
 }
+
+// A scope of empty values (an identity data source that answered project
+// "" and no region) confirms nothing: two such listings may look at
+// different projects, so the finding is new and the old one not resolved.
+func TestBaselineEmptyScopeConfirmsNothing(t *testing.T) {
+	r := model.Resource{Type: "google_compute_instance", Identity: map[string]any{"name": "node", "zone": "z1", "project": ""}, Source: "root", ListAddress: "list.x.a"}
+	sum := func(sc map[string]string) Summary {
+		return Summary{Listings: []Listing{{Source: "root", Address: "list.x.a", Type: "google_compute_instance", Complete: true, Fingerprint: "f", Scope: sc}}}
+	}
+	empty := map[string]string{"project": "", "region": "", "zone": ""}
+	_, res := Compare([]model.Resource{r}, []model.Resource{r}, sum(empty), sum(empty))
+	if res.Known != 0 || res.New != 1 {
+		t.Errorf("empty scopes counted as the same: %+v", res)
+	}
+	_, res = Compare([]model.Resource{r}, nil, sum(empty), sum(empty))
+	if len(res.ResolvedFindings) != 0 || res.Unverified != 1 {
+		t.Errorf("a finding resolved by empty scopes: %+v", res)
+	}
+	ok := map[string]string{"project": "p", "region": "", "zone": ""}
+	_, res = Compare([]model.Resource{r}, []model.Resource{r}, sum(ok), sum(ok))
+	if res.Known != 1 {
+		t.Errorf("a project with empty region and zone must still confirm: %+v", res)
+	}
+}

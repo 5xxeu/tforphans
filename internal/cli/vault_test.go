@@ -19,6 +19,7 @@ import (
 // instead of JSON for policies, denied fails sys/mounts, empty finds no objects.
 const fakeVault = `#!/bin/sh
 [ "${VAULT_MODE:-}" = warn ] && echo "WARNING! VAULT_ADDR and -address unset" >&2
+[ "${VAULT_MODE:-}" = blank ] && exit 0
 case "$*" in
 "read -format=json sys/auth")
 	if [ "${VAULT_MODE:-}" = empty ]; then echo '{"data":{"token/":{"type":"token"}}}'; exit 0; fi
@@ -30,6 +31,8 @@ case "$*" in
 	if [ "${VAULT_MODE:-}" = denied ]; then echo "Code: 403. permission denied" >&2; exit 2; fi
 	echo '{"data":{"sys/":{"type":"system"},"kv/":{"type":"kv"}}}' ;;
 "policy list -format=json")
+	if [ "${VAULT_MODE:-}" = blank_policy ]; then exit 0; fi
+	if [ "${VAULT_MODE:-}" = two_docs ]; then printf '[]\n[]\n'; exit 0; fi
 	if [ "${VAULT_MODE:-}" = empty ]; then echo '["default","root"]'; exit 0; fi
 	if [ "${VAULT_MODE:-}" = garbage ]; then echo 'not json'; exit 0; fi
 	echo '["default","root","ops"]' ;;
@@ -64,6 +67,9 @@ func TestVaultPlugin(t *testing.T) {
 		{"", all, ""},
 		{"warn", all, ""},
 		{"empty", nil, ""},
+		{"blank", nil, "read sys/auth: unexpected output"},
+		{"blank_policy", []string{"approle", "auth/approle/role/ci", "gh", "kv"}, "list policies: unexpected output"},
+		{"two_docs", []string{"approle", "auth/approle/role/ci", "gh", "kv"}, "list policies: unexpected output"},
 		{"garbage", []string{"approle", "auth/approle/role/ci", "gh", "kv"}, "list policies: unexpected output"},
 		{"denied", []string{"approle", "auth/approle/role/ci", "gh", "ops"}, "read sys/mounts: Code: 403"},
 	} {

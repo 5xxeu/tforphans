@@ -72,7 +72,7 @@ func readS3Prefix(ctx context.Context, o *options, s3 *state.S3, prefix string, 
 				if err != nil {
 					return state.Snapshot{}, err
 				}
-				return state.ParseSnapshot(data, src)
+				return state.ParseExplicit(data, src)
 			})
 			mu.Lock()
 			defer mu.Unlock()
