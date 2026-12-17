@@ -141,3 +141,39 @@ func TestDiffRepeatedUncertainIsCheap(t *testing.T) {
 		t.Errorf("resolved %d unverified %d", len(d.Resolved), len(d.Unverified))
 	}
 }
+
+// Many uncertain entries that differ only in provider must not make diff
+// quadratic either, and the provider rule stays: "" fits every provider,
+// another family does not.
+func TestDiffUncertainProviders(t *testing.T) {
+	mk := func(provider string) model.Resource {
+		return model.Resource{Type: "thing", Identity: map[string]any{"id": "x"}, Source: "infra", ListAddress: "list.thing.a", ProviderSource: provider}
+	}
+	l := []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}}}
+	const n = 100000
+	old := Snapshot{Orphans: make([]model.Resource, n), Summary: Summary{Listings: l}}
+	current := Snapshot{Uncertain: make([]Uncertain, n), Summary: Summary{Listings: l}}
+	for i := range n {
+		old.Orphans[i] = mk(fmt.Sprintf("registry.terraform.io/acme/p%d", i))
+		current.Uncertain[i] = Uncertain{Resource: mk(fmt.Sprintf("registry.terraform.io/acme/p%d", i)), StateAddress: "thing.x"}
+	}
+	start := time.Now()
+	d := CompareSnapshots(old, current)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(d.Resolved) != 0 || len(d.Unverified) != n {
+		t.Errorf("resolved %d unverified %d", len(d.Resolved), len(d.Unverified))
+	}
+	// Another provider family does not vouch for the finding.
+	d = CompareSnapshots(Snapshot{Orphans: []model.Resource{mk("acme/a")}, Summary: Summary{Listings: l}},
+		Snapshot{Uncertain: []Uncertain{{Resource: mk("acme/b")}}, Summary: Summary{Listings: l}})
+	if len(d.Resolved) != 1 {
+		t.Errorf("another provider: %+v", d)
+	}
+	d = CompareSnapshots(Snapshot{Orphans: []model.Resource{mk("acme/a")}, Summary: Summary{Listings: l}},
+		Snapshot{Uncertain: []Uncertain{{Resource: mk("")}}, Summary: Summary{Listings: l}})
+	if len(d.Unverified) != 1 {
+		t.Errorf("unknown provider fits every one: %+v", d)
+	}
+}

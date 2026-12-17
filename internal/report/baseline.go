@@ -113,6 +113,83 @@ type seenKey struct {
 	source, address string
 }
 
+// seenIndex holds the seen objects per listing and key, reduced to the
+// first object of each status per provider family: the answer of seenAs
+// depends on nothing else, and a crafted report with many equal or
+// differing entries then costs one pass, not one per finding.
+type seenIndex struct {
+	groups map[seenKey]map[string]map[string]seenEntry // family, status
+	n      int
+	// all is the answer for a finding without provider, per key.
+	all map[seenKey]seenEntry
+	ok  map[seenKey]bool
+}
+
+type seenEntry struct {
+	Seen
+	order int
+}
+
+func newSeenIndex(seen []Seen) *seenIndex {
+	ix := &seenIndex{groups: map[seenKey]map[string]map[string]seenEntry{}, all: map[seenKey]seenEntry{}, ok: map[seenKey]bool{}}
+	for _, s := range seen {
+		k, ok := keyFinding(s.Resource)
+		if !ok {
+			continue
+		}
+		sk := seenKey{k, s.Resource.Source, s.Resource.ListAddress}
+		family := ""
+		if s.Resource.ProviderSource != "" {
+			family = model.ProviderFamily(s.Resource.ProviderSource)
+		}
+		if ix.groups[sk] == nil {
+			ix.groups[sk] = map[string]map[string]seenEntry{}
+		}
+		if ix.groups[sk][family] == nil {
+			ix.groups[sk][family] = map[string]seenEntry{}
+		}
+		if _, dup := ix.groups[sk][family][s.Status]; !dup {
+			ix.groups[sk][family][s.Status] = seenEntry{s, ix.n}
+		}
+		ix.n++
+	}
+	return ix
+}
+
+var seenRank = map[string]int{BecameUnsure: 0, "managed": 1, BecameIgnored: 2}
+
+// find returns the least certain object of the key with a provider
+// compatible with the given one (SameProvider: "" fits every provider).
+func (ix *seenIndex) find(sk seenKey, provider string) (Seen, bool) {
+	var best seenEntry
+	found := false
+	consider := func(statuses map[string]seenEntry) {
+		for _, e := range statuses {
+			if !found || seenRank[e.Status] < seenRank[best.Status] || seenRank[e.Status] == seenRank[best.Status] && e.order < best.order {
+				best, found = e, true
+			}
+		}
+	}
+	g := ix.groups[sk]
+	if provider == "" {
+		if ix.ok[sk] {
+			e, f := ix.all[sk]
+			return e.Seen, f
+		}
+		for _, statuses := range g {
+			consider(statuses)
+		}
+		ix.ok[sk] = true
+		if found {
+			ix.all[sk] = best
+		}
+		return best.Seen, found
+	}
+	consider(g[model.ProviderFamily(provider)])
+	consider(g[""])
+	return best.Seen, found
+}
+
 // seenAs finds r among the objects seen this run. Only the listing that
 // found r, run again unchanged (same source, address, fingerprint and scope),
 // can say what became of it: equal keys from another root, plugin or
@@ -120,7 +197,7 @@ type seenKey struct {
 // as for resolution. Plugins never qualify. Several matches with a
 // compatible provider give the least certain status: uncertain, then
 // managed, then ignored.
-func seenAs(r model.Resource, seen map[seenKey][]Seen, old, current map[[2]string]Listing) (Seen, bool) {
+func seenAs(r model.Resource, seen *seenIndex, old, current map[[2]string]Listing) (Seen, bool) {
 	k, ok := keyFinding(r)
 	if !ok || r.ListAddress == "" || pluginSource.MatchString(r.Source) {
 		return Seen{}, false
@@ -131,18 +208,7 @@ func seenAs(r model.Resource, seen map[seenKey][]Seen, old, current map[[2]strin
 	if !ok1 || !ok2 || before.Fingerprint == "" || before.Fingerprint != now.Fingerprint || before.Scope == nil || now.Scope == nil || !maps.Equal(before.Scope, now.Scope) {
 		return Seen{}, false
 	}
-	rank := map[string]int{BecameUnsure: 0, "managed": 1, BecameIgnored: 2}
-	var best Seen
-	found := false
-	for _, s := range seen[seenKey{k, r.Source, r.ListAddress}] {
-		if !model.SameProvider(r.ProviderSource, s.Resource.ProviderSource) {
-			continue
-		}
-		if !found || rank[s.Status] < rank[best.Status] {
-			best, found = s, true
-		}
-	}
-	return best, found
+	return seen.find(seenKey{k, r.Source, r.ListAddress}, r.ProviderSource)
 }
 
 type findingKey struct {
@@ -286,13 +352,7 @@ func CompareRun(old, current []model.Resource, oldSummary, currentSummary Summar
 }
 
 func compare(old, current []model.Resource, oldSummary, currentSummary Summary, seen []Seen, filtered func(string) bool, live bool) ([]model.Resource, Baseline) {
-	seenIdx := map[seenKey][]Seen{}
-	for _, s := range seen {
-		if k, ok := keyFinding(s.Resource); ok {
-			sk := seenKey{k, s.Resource.Source, s.Resource.ListAddress}
-			seenIdx[sk] = append(seenIdx[sk], s)
-		}
-	}
+	seenIdx := newSeenIndex(seen)
 	before, now := indexFindings(old), indexFindings(current)
 	marked := make([]model.Resource, len(current))
 	b := Baseline{ResolvedFindings: []Finding{}, UnverifiedFindings: []Finding{}}
