@@ -53,13 +53,13 @@ func CompareSnapshots(old, current Snapshot) Diff {
 	// A crafted report may repeat one object many times, and every old
 	// finding walks the list of its key: one entry per object is enough.
 	type seenID struct {
-		key                              findingKey
-		source, address, provider, state string
+		key                       findingKey
+		source, address, provider string
 	}
 	dup := map[seenID]bool{}
 	for _, u := range current.Uncertain {
 		if k, ok := keyFinding(u.Resource); ok {
-			id := seenID{k, u.Source, u.ListAddress, u.ProviderSource, u.StateAddress}
+			id := seenID{k, u.Source, u.ListAddress, u.ProviderSource}
 			if dup[id] {
 				continue
 			}

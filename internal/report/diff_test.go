@@ -130,7 +130,7 @@ func TestDiffRepeatedUncertainIsCheap(t *testing.T) {
 	current := Snapshot{Uncertain: make([]Uncertain, n), Summary: Summary{Listings: l}}
 	for i := range n {
 		old.Orphans[i] = r
-		current.Uncertain[i] = Uncertain{Resource: r, StateAddress: "thing.x"}
+		current.Uncertain[i] = Uncertain{Resource: r, StateAddress: fmt.Sprintf("thing.x[%d]", i)}
 	}
 	start := time.Now()
 	d := CompareSnapshots(old, current)

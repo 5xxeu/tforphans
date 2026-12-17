@@ -312,20 +312,24 @@ func compare(old, current []model.Resource, oldSummary, currentSummary Summary, 
 	// A listing's scope is reduced once to a fixed-size digest: the findings
 	// of a listing share it, and a large scope in a crafted report costs one
 	// pass, not one per finding.
-	scopeDigest := func(cache map[[2]string][sha256.Size]byte, idx map[[2]string]Listing, key [2]string) ([sha256.Size]byte, bool) {
+	type digest struct {
+		sum [sha256.Size]byte
+		ok  bool
+	}
+	scopeDigest := func(cache map[[2]string]digest, idx map[[2]string]Listing, key [2]string) ([sha256.Size]byte, bool) {
 		if d, ok := cache[key]; ok {
-			return d, true
+			return d.sum, d.ok
 		}
 		sc := idx[key].Scope
-		if !scopeConfirmed(sc) {
-			return [sha256.Size]byte{}, false
+		d := digest{}
+		if scopeConfirmed(sc) {
+			d = digest{sha256.Sum256([]byte(ScopeText(sc))), true}
 		}
-		d := sha256.Sum256([]byte(ScopeText(sc)))
-		cache[key] = d
-		return d, true
+		cache[key] = d // also an unconfirmed scope: it is judged once per listing
+		return d.sum, d.ok
 	}
-	oldDigests := map[[2]string][sha256.Size]byte{}
-	newDigests := map[[2]string][sha256.Size]byte{}
+	oldDigests := map[[2]string]digest{}
+	newDigests := map[[2]string]digest{}
 	for _, r := range old {
 		k, ok := keyFinding(r)
 		if !ok || !state.UnknownLocation(r.Identity) {
