@@ -50,7 +50,21 @@ func CompareSnapshots(old, current Snapshot) Diff {
 	// objects (a finding that moved there is not gone) and the types that
 	// -types left out (their listings ran but say nothing of them).
 	var seen []Seen
+	// A crafted report may repeat one object many times, and every old
+	// finding walks the list of its key: one entry per object is enough.
+	type seenID struct {
+		key                              findingKey
+		source, address, provider, state string
+	}
+	dup := map[seenID]bool{}
 	for _, u := range current.Uncertain {
+		if k, ok := keyFinding(u.Resource); ok {
+			id := seenID{k, u.Source, u.ListAddress, u.ProviderSource, u.StateAddress}
+			if dup[id] {
+				continue
+			}
+			dup[id] = true
+		}
 		seen = append(seen, Seen{Resource: u.Resource, Status: BecameUnsure, StateAddress: u.StateAddress})
 	}
 	filteredTypes := map[string]bool{}

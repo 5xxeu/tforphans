@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/5xxeu/tforphans/internal/model"
 )
@@ -117,5 +118,26 @@ func TestDiffUncertainAndFilteredTypes(t *testing.T) {
 	d = CompareSnapshots(old, current)
 	if len(d.Resolved) != 0 || len(d.Unverified) != 2 || d.Unverified[0].ReasonCode != "type_filtered" {
 		t.Errorf("filtered type: resolved %+v unverified %+v", d.Resolved, d.Unverified)
+	}
+}
+
+// A report that repeats one uncertain object must not make diff quadratic.
+func TestDiffRepeatedUncertainIsCheap(t *testing.T) {
+	r := model.Resource{Type: "thing", Identity: map[string]any{"id": "x"}, Source: "infra", ListAddress: "list.thing.a"}
+	l := []Listing{{Source: "infra", Address: "list.thing.a", Type: "thing", Complete: true, Fingerprint: "a", Scope: map[string]string{"account": "a"}}}
+	const n = 200000
+	old := Snapshot{Orphans: make([]model.Resource, n), Summary: Summary{Listings: l}}
+	current := Snapshot{Uncertain: make([]Uncertain, n), Summary: Summary{Listings: l}}
+	for i := range n {
+		old.Orphans[i] = r
+		current.Uncertain[i] = Uncertain{Resource: r, StateAddress: "thing.x"}
+	}
+	start := time.Now()
+	d := CompareSnapshots(old, current)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(d.Resolved) != 0 || len(d.Unverified) != n {
+		t.Errorf("resolved %d unverified %d", len(d.Resolved), len(d.Unverified))
 	}
 }
