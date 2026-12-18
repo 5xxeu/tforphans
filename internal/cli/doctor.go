@@ -67,6 +67,7 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 		// and the next command, not a bare error.
 		d := doctorReport{SchemaVersion: 1, Checks: []doctorCheck{}, verbose: o.verbose}
 		d.NextCommand = doctorNext(doctorConfiguredArgs(o, d.fixes), d.fixes)
+		d.recheck = doctorRecheckFlags(o)
 		d.add("config", "ok", "command line and config parsed", "", "")
 		fix := "Check the path and the working directory"
 		if o.src.emptyDefaultRoot {
@@ -216,12 +217,7 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 		d.add("run", "failed", "diagnostics interrupted or overall timeout exceeded", "", "Increase -timeout or retry")
 	}
 	d.NextCommand = doctorNext(doctorConfiguredArgs(o, d.fixes), d.fixes)
-	if o.doctor.offline {
-		d.recheck = append(d.recheck, "-offline")
-	}
-	if o.doctor.checkAuth {
-		d.recheck = append(d.recheck, "-check-auth")
-	}
+	d.recheck = doctorRecheckFlags(o)
 	code := d.result(o.doctor.offline)
 	if err := d.write(report.WithColor(stdout, colorEnabled(stdout)), o.format); err != nil {
 		fmt.Fprintln(stderr, "error:", report.Clean(err.Error()))
@@ -232,4 +228,18 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 
 func doctorIgnoreKey(key string) bool {
 	return key == "ignore" || key == "ignore-preset" || key == "no-default-presets"
+}
+
+// doctorRecheckFlags are the flags a repeated doctor run keeps: the next
+// command drops them, and a check meant to stay offline must not read a
+// backend.
+func doctorRecheckFlags(o *options) []string {
+	var flags []string
+	if o.doctor.offline {
+		flags = append(flags, "-offline")
+	}
+	if o.doctor.checkAuth {
+		flags = append(flags, "-check-auth")
+	}
+	return flags
 }

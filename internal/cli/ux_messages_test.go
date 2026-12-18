@@ -82,3 +82,11 @@ func TestDoctorBlockedKeepsArguments(t *testing.T) {
 		t.Errorf("the next command lost -terraform:\n%s", stdout)
 	}
 }
+
+func TestDoctorBlockedKeepsOfflineAndAuth(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, stdout, _ := runReportTest(t, "doctor", "-no-config", "-offline", "-check-auth", "gone")
+	if !strings.Contains(stdout, "doctor -offline -check-auth") {
+		t.Errorf("the check again command lost the flags:\n%s", stdout)
+	}
+}
