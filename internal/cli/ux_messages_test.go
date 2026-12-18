@@ -25,7 +25,7 @@ func TestTerraformVersionProblem(t *testing.T) {
 		{fs.ErrPermission, "not executable", "permissions", "\x1b"},
 		{context.DeadlineExceeded, "did not finish in time", "-source-timeout", "\x1b"},
 		{errors.New("missing terraform_version"), "printed no version", "-terraform", "\x1b"},
-		{errors.New("boom"), "could not read the Terraform version: boom", "-terraform", "\x1b"},
+		{errors.New("exit status 1: GET https://user:password@host/f?token=secret"), "could not read the Terraform version", "-terraform", "password"},
 	} {
 		msg, fix := terraformVersionProblem(o, c.err)
 		if !strings.Contains(msg, c.msg) || !strings.Contains(fix, c.fix) || strings.Contains(msg+fix, c.notInText) {

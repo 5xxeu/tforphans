@@ -329,7 +329,8 @@ func terraformVersionProblem(o *options, err error) (message, fix string) {
 	case errors.As(err, &syntax) || errors.As(err, &typ) || err.Error() == "missing terraform_version":
 		return "`" + bin + " version -json` printed no version: " + bin + " may be a wrapper or another program", "Pass the Terraform binary itself with -terraform"
 	}
-	return "could not read the Terraform version: " + report.Clean(err.Error()), "Check -terraform and retry"
+	// Not the error text: a wrapper's stderr can hold URLs with credentials.
+	return "could not read the Terraform version from " + bin, "Run " + bin + " version -json yourself to see the error, check -terraform and retry"
 }
 
 func doctorResponseError(err error) bool {
