@@ -65,7 +65,8 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 	if err := checkRoots(&o.src); err != nil {
 		// Doctor's job is to say what is wrong: a report with the fix
 		// and the next command, not a bare error.
-		d := doctorReport{SchemaVersion: 1, Checks: []doctorCheck{}, verbose: o.verbose, NextCommand: []string{"tforphans"}}
+		d := doctorReport{SchemaVersion: 1, Checks: []doctorCheck{}, verbose: o.verbose}
+		d.NextCommand = doctorNext(doctorConfiguredArgs(o, d.fixes), d.fixes)
 		d.add("config", "ok", "command line and config parsed", "", "")
 		fix := "Check the path and the working directory"
 		if o.src.emptyDefaultRoot {

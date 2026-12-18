@@ -74,3 +74,11 @@ func TestFailSourceCategory(t *testing.T) {
 		t.Errorf("%+v", sum.FailedSources)
 	}
 }
+
+func TestDoctorBlockedKeepsArguments(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, stdout, _ := runReportTest(t, "doctor", "-no-config", "-terraform", "/tools/terraform", "gone")
+	if !strings.Contains(stdout, "/tools/terraform") {
+		t.Errorf("the next command lost -terraform:\n%s", stdout)
+	}
+}
