@@ -33,7 +33,7 @@ zone, project) with one heading per scope; identity keys that the heading
 names (`account_id`, `zone_id`, `project`, `subscription_id`) are left out
 of its rows, and a source shared by all findings is named once above the
 table instead of in a column. With `-format json`, `-format summary` and
-`adopt` the summary stays at the end of stderr. A block with nothing
+`adopt` the summary stays at the end of stderr. `-format summary` with `-baseline` starts with a `NEW n, KNOWN n` line. The `plan:` line comes before the first state is read. A block with nothing
 to report has no heading. In a terminal, cyan headings mark sections, green marks
 managed counts and complete coverage, yellow marks findings, uncertainty,
 warnings and coverage with exceptions, and red marks errors. Labels remain

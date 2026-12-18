@@ -411,6 +411,21 @@ func TestSummaryTableGap(t *testing.T) {
 	}
 }
 
+// With a baseline the summary table starts with NEW and KNOWN counts.
+func TestSummaryTableBaseline(t *testing.T) {
+	var b bytes.Buffer
+	if err := SummaryTable(&b, Summary{}, &Baseline{New: 2, Known: 5, Resolved: 1, Unverified: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); !strings.Contains(out, "NEW 2, KNOWN 5, resolved 1, not verified 3") {
+		t.Errorf("summary:\n%s", out)
+	}
+	b.Reset()
+	if err := SummaryTable(&b, Summary{}); err != nil || strings.Contains(b.String(), "NEW") {
+		t.Errorf("without baseline: %v\n%s", err, b.String())
+	}
+}
+
 func TestNewUnreadState(t *testing.T) {
 	err := errors.Join(
 		errors.New("workspace a: terraform state pull: exit status 1\nError: Backend initialization required"),

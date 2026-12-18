@@ -623,7 +623,15 @@ func typeStatus(cov []Coverage) map[string]string {
 
 // SummaryTable prints the counts per type, types with orphans first, and
 // the types that were not fully listed.
-func SummaryTable(w io.Writer, s Summary) error {
+//
+// With a baseline the first line says how many findings are new and how
+// many were known before, as the text report does.
+func SummaryTable(w io.Writer, s Summary, baseline ...*Baseline) error {
+	if len(baseline) > 0 && baseline[0] != nil {
+		b := baseline[0]
+		Section(w, "Baseline")
+		fmt.Fprintf(w, "NEW %d, KNOWN %d, resolved %d, not verified %d\n\n", b.New, b.Known, b.Resolved, b.Unverified)
+	}
 	Section(w, "Resources by type")
 	// Incomplete types without objects get a row too: a skipped or failed
 	// type is where unmanaged objects may hide.

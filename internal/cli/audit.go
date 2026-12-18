@@ -79,15 +79,19 @@ func execute(ctx context.Context, o *options, stdout, stderr io.Writer) error {
 
 	var sum report.Summary
 	idx := state.NewIndex()
-	if err := readStates(ctx, o, idx, &sum); err != nil {
-		return err
-	}
-	stateDirs, err := readStateRoots(ctx, o, idx, &sum)
+	// The plan comes before the first state is read: reading may take long.
+	stateDirs, err := discoverStateRoots(o, &sum)
 	if err != nil {
 		return err
 	}
 	if !o.src.printQuery {
 		fmt.Fprintln(stderr, "plan:", report.Clean(runPlan(o, stateDirs)))
+	}
+	if err := readStates(ctx, o, idx, &sum); err != nil {
+		return err
+	}
+	if _, err := pullStateRoots(ctx, o, idx, &sum, stateDirs); err != nil {
+		return err
 	}
 	sum.Notes = append(sum.Notes, scanHints(&o.src, stateDirs)...)
 	if o.src.impliedNoQuery {
@@ -508,7 +512,7 @@ func writeReport(ctx context.Context, o *options, idx *state.Index, stateDirs []
 	case o.format == "json":
 		err = report.JSON(stdout, out.orphans, out.uncertain, *sum, out.baseline)
 	case o.format == "summary":
-		err = report.SummaryTable(report.WithColor(stdout, colorEnabled(stdout)), *sum)
+		err = report.SummaryTable(report.WithColor(stdout, colorEnabled(stdout)), *sum, out.baseline)
 	default:
 		// People read the summary and coverage first; the list follows.
 		// Machine formats keep the report after their output.
