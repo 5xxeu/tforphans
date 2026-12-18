@@ -100,6 +100,11 @@ func readStateRoots(ctx context.Context, o *options, idx *state.Index, sum *repo
 	if err != nil {
 		return nil, err
 	}
+	return pullStateRoots(ctx, o, idx, sum, dirs)
+}
+
+// pullStateRoots reads the states of the discovered root modules.
+func pullStateRoots(ctx context.Context, o *options, idx *state.Index, sum *report.Summary, dirs []string) ([]string, error) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, o.src.stateParallelism)
