@@ -189,7 +189,7 @@ func ScopesOfListings(listings []Listing) (scopes []map[string]string, truncated
 		skip := len(l.Scope) > maxExpectKeys
 		// An empty value (a GCP region or zone the listing does not use)
 		// is no place to expect: the key is left out, the rest stays.
-		clean := make(map[string]string, len(l.Scope))
+		clean := make(map[string]string, min(len(l.Scope), maxExpectKeys))
 		for k, v := range l.Scope {
 			if skip {
 				break // too many keys: do not walk them all

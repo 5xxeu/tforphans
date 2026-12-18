@@ -21,7 +21,9 @@ left out, so a consumer can read every key without checking for it.
   `provider_source`, `undeclared_provider` (the provider address when
   only child modules declare it, not the root module; empty otherwise),
   `list_address`, `source` (root, `-scan NAME` or
-  `pluginN`), `attributes` (only with `-include-attrs`); `uncertain` adds
+  `pluginN`), `alt_types` (omitted when empty: other resource types whose
+  state also counts for the object, such as the type's name in another
+  provider), `attributes` (only with `-include-attrs`); `uncertain` adds
   `state_address`, the state instance it matched.
 - `summary`: counters (`live`, `managed`, `managed_by_identity`,
   `uncertain`, `ignored`, `orphans`, `states`, `queried_types`,

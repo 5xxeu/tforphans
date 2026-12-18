@@ -200,7 +200,8 @@ func TestAdoptExistingFile(t *testing.T) {
 	}
 	plugin := `printf '%s\n' '{"type":"vault_policy","identity":{"id":"a"},"import_id":"a"}' '{"error":"denied"}'`
 	code, _, stderr := runReportTest(t, "adopt", "-no-config", "-no-query", "-state", "empty.tfstate", "-plugin", plugin, "-o", "imports.tf")
-	if code != exitError || !strings.Contains(stderr, "imports.tf already exists, and adopt does not overwrite files") {
+	if code != exitError || !strings.Contains(stderr, "imports.tf already exists, and adopt does not overwrite files") || strings.Contains(stderr, "denied") {
+		// The plugin's error must not appear: the check runs before the audit.
 		t.Errorf("exit %d\n%s", code, stderr)
 	}
 	code, _, stderr = runReportTest(t, "adopt", "-no-config", "-no-query", "-state", "empty.tfstate", "-plugin", plugin, "-o", "new\x1b[31m.tf")

@@ -43,7 +43,7 @@ Examples:
   tforphans -state-roots infra      also count every state under infra/ as managed
   tforphans -scan cloudflare -state-roots dns
                                     list Cloudflare through data sources
-  tforphans -format json > old.json && tforphans -baseline old.json
+  tforphans -format json > old.json; tforphans -baseline old.json
                                     later: report only what is new
 `
 
@@ -635,6 +635,13 @@ func parseFlags(argv []string, out io.Writer) (*options, error) {
 	if o.adopt != nil {
 		if err := outDirRoots(o); err != nil {
 			return nil, err
+		}
+		// Fail before the audit, not after minutes of it. The exclusive
+		// create in adopt still decides at write time.
+		if o.adopt.out != "" {
+			if _, err := os.Lstat(o.adopt.out); err == nil {
+				return nil, fmt.Errorf("%s already exists, and adopt does not overwrite files: move it away or choose another -o", report.Clean(o.adopt.out))
+			}
 		}
 	}
 	return o, nil
