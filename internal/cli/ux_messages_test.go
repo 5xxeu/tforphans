@@ -102,3 +102,12 @@ func TestUnknownFormatNamesOnlyAllowedValues(t *testing.T) {
 		t.Errorf("audit: %v", err)
 	}
 }
+
+func TestTerraformVersionProblemQuotesBinary(t *testing.T) {
+	o := &options{}
+	o.src.terraformBin = "/opt/My Tools/terraform"
+	_, fix := terraformVersionProblem(o, errors.New("exit status 1"))
+	if !strings.Contains(fix, "'/opt/My Tools/terraform' version -json") {
+		t.Errorf("fix: %q", fix)
+	}
+}

@@ -330,7 +330,7 @@ func terraformVersionProblem(o *options, err error) (message, fix string) {
 		return "`" + bin + " version -json` printed no version: " + bin + " may be a wrapper or another program", "Pass the Terraform binary itself with -terraform"
 	}
 	// Not the error text: a wrapper's stderr can hold URLs with credentials.
-	return "could not read the Terraform version from " + bin, "Run " + bin + " version -json yourself to see the error, check -terraform and retry"
+	return "could not read the Terraform version from " + bin, "Run " + tfCommand(o) + " version -json yourself to see the error, check -terraform and retry"
 }
 
 func doctorResponseError(err error) bool {
