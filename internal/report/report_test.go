@@ -577,3 +577,29 @@ func TestIgnoreRuleLimit(t *testing.T) {
 		t.Fatalf("over the limit: %v", err)
 	}
 }
+
+func TestExplainTextCompact(t *testing.T) {
+	var es []Explanation
+	for i := 0; i < 30; i++ {
+		e := Explanation{Type: "aws_instance", Status: "managed", DisplayName: fmt.Sprintf("n%d", i), Identity: map[string]any{"id": fmt.Sprint(i)}, Reason: "matched"}
+		e.ReasonCode = "state_match"
+		es = append(es, e)
+	}
+	var compact, full bytes.Buffer
+	if err := ExplainText(&compact, es, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExplainText(&full, es, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(compact.String(), "aws_instance") != 1 || !strings.Contains(compact.String(), "and 29 more like it") {
+		t.Errorf("compact:\n%s", &compact)
+	}
+	if strings.Count(full.String(), "aws_instance") != 30 {
+		t.Errorf("full:\n%s", &full)
+	}
+	var short bytes.Buffer
+	if err := ExplainText(&short, es[:5], false); err != nil || strings.Count(short.String(), "aws_instance") != 5 {
+		t.Errorf("short:\n%s", &short)
+	}
+}

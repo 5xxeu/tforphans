@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -175,5 +176,18 @@ func TestDiffUncertainProviders(t *testing.T) {
 		Snapshot{Uncertain: []Uncertain{{Resource: mk("")}}, Summary: Summary{Listings: l}})
 	if len(d.Unverified) != 1 {
 		t.Errorf("unknown provider fits every one: %+v", d)
+	}
+}
+
+func TestDiffJSONHasSchemaVersion(t *testing.T) {
+	var buf bytes.Buffer
+	if err := (Diff{}).JSON(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		SchemaVersion int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil || got.SchemaVersion != SchemaVersion {
+		t.Errorf("%v %+v\n%s", err, got, &buf)
 	}
 }

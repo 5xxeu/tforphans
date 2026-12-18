@@ -1,0 +1,76 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/5xxeu/tforphans/internal/report"
+	"github.com/5xxeu/tforphans/internal/state"
+)
+
+func TestTerraformVersionProblem(t *testing.T) {
+	o := &options{}
+	o.src.terraformBin = "tf\x1b[31m"
+	for _, c := range []struct {
+		err       error
+		msg, fix  string
+		notInText string
+	}{
+		{exec.ErrNotFound, "Terraform binary not found", "-terraform", "\x1b"},
+		{fs.ErrPermission, "not executable", "permissions", "\x1b"},
+		{context.DeadlineExceeded, "did not finish in time", "-source-timeout", "\x1b"},
+		{errors.New("missing terraform_version"), "printed no version", "-terraform", "\x1b"},
+		{errors.New("boom"), "could not read the Terraform version: boom", "-terraform", "\x1b"},
+	} {
+		msg, fix := terraformVersionProblem(o, c.err)
+		if !strings.Contains(msg, c.msg) || !strings.Contains(fix, c.fix) || strings.Contains(msg+fix, c.notInText) {
+			t.Errorf("%v: %q, %q", c.err, msg, fix)
+		}
+	}
+}
+
+func TestDoctorWithoutConfiguration(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code, stdout, stderr := runReportTest(t, "doctor", "-no-config")
+	if code != exitOrphans || stderr != "" || !strings.Contains(stdout, "Result: BLOCKED") || !strings.Contains(stdout, "tforphans init") {
+		t.Errorf("exit %d\nstdout %q\nstderr %q", code, stdout, stderr)
+	}
+	code, stdout, _ = runReportTest(t, "doctor", "-no-config", "-format", "json")
+	if code != exitOrphans || !strings.Contains(stdout, `"id": "roots"`) && !strings.Contains(stdout, `"id":"roots"`) {
+		t.Errorf("json: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestFormatAndIgnoreErrors(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, err := parseFlags([]string{"-no-config", "-format", "xml"}, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "use text, json or summary") {
+		t.Errorf("-format: %v", err)
+	}
+	if err := os.WriteFile("bad.ignore", []byte("# c\ntype a.b=c\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadIgnore(context.Background(), ignoreOptions{path: "bad.ignore"})
+	if err == nil || !strings.Contains(err.Error(), "bad.ignore") || !strings.Contains(err.Error(), "line 2") {
+		t.Errorf("ignore error: %v", err)
+	}
+	if got := state.Redact("s3://user:secret@b/k"); strings.Contains(got, "secret") || !strings.Contains(got, "s3://BUCKET/KEY") {
+		t.Errorf("Redact: %q", got)
+	}
+	if got := state.Redact("https://a b/%zz"); got != "<invalid https URL>" {
+		t.Errorf("Redact: %q", got)
+	}
+}
+
+func TestFailSourceCategory(t *testing.T) {
+	var sum report.Summary
+	failSource(&sum, "infra", errors.New("googleapi: Error 403: Required permission, forbidden"))
+	failSource(&sum, "plugin1", errors.New("exit status 3"))
+	if len(sum.FailedSources) != 2 || sum.FailedSources[0].Category != "permission denied" || sum.FailedSources[1].Category != "other" {
+		t.Errorf("%+v", sum.FailedSources)
+	}
+}

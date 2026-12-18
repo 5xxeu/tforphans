@@ -966,8 +966,14 @@ type Explanation struct {
 	Rule         string         `json:"rule,omitempty"`
 }
 
-// ExplainText prints one line per live object: its status and why.
-func ExplainText(w io.Writer, es []Explanation) error {
+// explainCompactAbove is the number of explanations from which the text
+// output groups them unless -v asks for every object.
+const explainCompactAbove = 20
+
+// ExplainText prints one line per live object: its status and why. A long
+// list is grouped (same status, type and reason code, with a count and the
+// first object as an example) unless verbose: the JSON keeps every object.
+func ExplainText(w io.Writer, es []Explanation, verbose bool) error {
 	if len(es) == 0 {
 		return nil
 	}
@@ -975,10 +981,35 @@ func ExplainText(w io.Writer, es []Explanation) error {
 	Section(w, "Why (-explain)")
 	var table bytes.Buffer
 	tw := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "STATUS\tTYPE\tNAME\tIDENTITY\tWHY")
-	for _, e := range es {
+	row := func(e Explanation, more int) {
+		why := Clean(e.Reason) + reasonReference(e.ReasonCode)
+		if more > 0 {
+			why += fmt.Sprintf(" (and %d more like it; -v lists every object)", more)
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", e.Status, Clean(e.Type), Clean(e.DisplayName),
-			Clean((model.Resource{Identity: e.Identity}).IdentityString()), Clean(e.Reason)+reasonReference(e.ReasonCode))
+			Clean((model.Resource{Identity: e.Identity}).IdentityString()), why)
+	}
+	fmt.Fprintln(tw, "STATUS\tTYPE\tNAME\tIDENTITY\tWHY")
+	if verbose || len(es) <= explainCompactAbove {
+		for _, e := range es {
+			row(e, 0)
+		}
+	} else {
+		type key struct{ status, typ, code string }
+		first := map[key]int{}
+		count := map[key]int{}
+		var order []key
+		for i, e := range es {
+			k := key{e.Status, e.Type, e.ReasonCode}
+			if _, ok := first[k]; !ok {
+				first[k] = i
+				order = append(order, k)
+			}
+			count[k]++
+		}
+		for _, k := range order {
+			row(es[first[k]], count[k]-1)
+		}
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -1196,11 +1227,19 @@ func (s *Summary) CanList(typ, family string) bool {
 type FailedSource struct {
 	Source string `json:"source"`
 	Error  string `json:"error"`
+	// Category groups the failure by cause, as failed_queries do (denied,
+	// not_found, crashed, ...); omitted when the cause is not known.
+	Category string `json:"category,omitempty"`
 }
 
 // FailSource records a root, scan or plugin that failed as a whole; the
 // warning makes coverage incomplete.
 func (s *Summary) FailSource(source string, err error) {
+	s.FailSourceAs(source, "", err)
+}
+
+// FailSourceAs is FailSource with the cause of the failure.
+func (s *Summary) FailSourceAs(source, category string, err error) {
 	// The whole message: which block or data source failed is often on a
 	// line of its own. Bounded, since terraform can say a lot.
 	var lines []string
@@ -1213,7 +1252,7 @@ func (s *Summary) FailSource(source string, err error) {
 	if len(msg) > 2000 {
 		msg = strings.ToValidUTF8(msg[:2000], "") + "..."
 	}
-	s.FailedSources = append(s.FailedSources, FailedSource{Source: source, Error: msg})
+	s.FailedSources = append(s.FailedSources, FailedSource{Source: source, Error: msg, Category: category})
 	// Its results are dropped: listings it recorded before failing are no
 	// evidence that a baseline finding is gone.
 	for i := range s.Listings {

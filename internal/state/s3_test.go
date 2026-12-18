@@ -23,8 +23,8 @@ func TestS3Source(t *testing.T) {
 		{src: "s3://b/env/prod.tfstate", bucket: "b", key: "env/prod.tfstate", redacted: "s3://b/env/prod.tfstate", ok: true},
 		{src: "S3://b/a%zz?x#y", bucket: "b", key: "a%zz?x#y", redacted: "s3://b/a%zz?x#y", ok: true},
 		{src: "s3://b", bucket: "b", redacted: "s3://b/", ok: true},
-		{src: "s3://user:secret@b/k", redacted: "<invalid URL>", ok: true, bad: true},
-		{src: "s3:///k", redacted: "<invalid URL>", ok: true, bad: true},
+		{src: "s3://user:secret@b/k", redacted: "<invalid S3 source: want s3://BUCKET/KEY>", ok: true, bad: true},
+		{src: "s3:///k", redacted: "<invalid S3 source: want s3://BUCKET/KEY>", ok: true, bad: true},
 		{src: "https://b/k", redacted: "https://b/k"},
 		{src: "state.tfstate", redacted: "state.tfstate"},
 	} {

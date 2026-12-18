@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,7 +36,8 @@ func (d *doctorReport) version(ctx context.Context, o *options) {
 		return v, err
 	})
 	if err != nil {
-		d.add("terraform.version", "failed", "could not read Terraform version JSON", "", "Check -terraform and retry")
+		message, fix := terraformVersionProblem(o, err)
+		d.add("terraform.version", "failed", message, "", fix)
 		d.incomplete = true
 		return
 	}
@@ -70,7 +73,7 @@ func (d *doctorReport) root(ctx context.Context, o *options, root string, query 
 	}
 
 	r := tf.Runner{Bin: o.src.terraformBin, Dir: root, MaxStateSize: o.src.maxStateSize}
-	init := "terraform -chdir=" + shellQuote(root) + " init"
+	init := tfCommand(o) + " -chdir=" + shellQuote(root) + " init"
 	declared, err := tf.LocalNames(root)
 	// State-only roots count too: their provider may need -scan.
 	d.providers = append(d.providers, slices.Collect(maps.Keys(declared))...)
@@ -98,12 +101,12 @@ func (d *doctorReport) root(ctx context.Context, o *options, root string, query 
 	if raw, err := tf.ReadFile(lockPath); err == nil {
 		_, diags := hclparse.NewParser().ParseHCL(raw, lockPath)
 		if diags.HasErrors() {
-			d.add("root.lock", "failed", "provider lock file is invalid", root, "terraform -chdir="+shellQuote(root)+" providers lock")
+			d.add("root.lock", "failed", "provider lock file is invalid", root, tfCommand(o)+" -chdir="+shellQuote(root)+" providers lock")
 		} else {
 			d.add("root.lock", "ok", "provider lock file parsed", root, "")
 		}
 	} else if os.IsNotExist(err) {
-		d.add("root.lock", "warning", "no provider lock file", root, "terraform -chdir="+shellQuote(root)+" providers lock")
+		d.add("root.lock", "warning", "no provider lock file", root, tfCommand(o)+" -chdir="+shellQuote(root)+" providers lock")
 	} else {
 		d.add("root.lock", "failed", "provider lock file is unreadable", root, "Check lock file permissions")
 	}
@@ -119,7 +122,13 @@ func (d *doctorReport) root(ctx context.Context, o *options, root string, query 
 	}
 	schemas, err := withSource(ctx, o, r.ProvidersSchema)
 	if err != nil {
-		d.add("providers.schema", "failed", "provider schema could not be read", root, init)
+		message, fix := "provider schema could not be read", "Run "+tfCommand(o)+" -chdir="+shellQuote(root)+" providers schema -json to see the error"
+		if needsInit(strings.ToLower(err.Error())) {
+			message, fix = "provider schema could not be read: the root is not initialized", init
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			message, fix = "provider schema could not be read in time", "Increase -source-timeout"
+		}
+		d.add("providers.schema", "failed", message, root, fix)
 		if doctorResponseError(err) {
 			d.incomplete = true
 		}
@@ -302,6 +311,25 @@ func (d *doctorReport) root(ctx context.Context, o *options, root string, query 
 		d.add("auth.providers", "skipped", "no provider configurations selected", root, "")
 	}
 	return true
+}
+
+// terraformVersionProblem says why `terraform version -json` gave no
+// version, and what to do about it.
+func terraformVersionProblem(o *options, err error) (message, fix string) {
+	bin := report.Clean(o.src.terraformBin)
+	var syntax *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	switch {
+	case errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
+		return "Terraform binary not found: " + bin, "Install Terraform 1.14 or newer, or pass its path with -terraform"
+	case errors.Is(err, fs.ErrPermission):
+		return "Terraform binary is not executable: " + bin, "Check the file's permissions or pass another -terraform"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "`" + bin + " version -json` did not finish in time", "Increase -source-timeout"
+	case errors.As(err, &syntax) || errors.As(err, &typ) || err.Error() == "missing terraform_version":
+		return "`" + bin + " version -json` printed no version: " + bin + " may be a wrapper or another program", "Pass the Terraform binary itself with -terraform"
+	}
+	return "could not read the Terraform version: " + report.Clean(err.Error()), "Check -terraform and retry"
 }
 
 func doctorResponseError(err error) bool {

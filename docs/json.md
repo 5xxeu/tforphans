@@ -30,8 +30,9 @@ left out, so a consumer can read every key without checking for it.
   `api_not_enabled`, `strict_ignored`, `duplicate_ownership`,
   `possible_duplicate_ownership`, `duplicate_in_state`), `complete`,
   `states_complete`, `discovery_complete`, `coverage_level`, `unread_states`
-  (`[{root, error}]`), `failed_sources` (`[{source, error}]`: a root,
-  `-scan NAME` or `pluginN` that failed as a whole; the run exits 1 and
+  (`[{root, error}]`), `failed_sources` (`[{source, error, category}]`: a root,
+  `-scan NAME` or `pluginN` that failed as a whole, with the `category`
+  of the cause the failed queries use (`other` when none fits); the run exits 1 and
   its `listings` are marked incomplete; this includes a plugin that
   prints no resources, `error` lines or `{"done": true}`),
   `failed_queries` (`address`, `type`, `scope`,
@@ -198,13 +199,14 @@ An empty provider is compatible with any provider family. Older reports without 
 `tforphans diff -format json OLD.json NEW.json` uses the same rules and emits:
 
 ```json
-{"added": [], "resolved": [], "unverified": [],
+{"schema_version": 1, "added": [], "resolved": [], "unverified": [],
  "counters": {"live": {"old": 1, "new": 2}},
  "coverage_changes": [{"type": "aws_instance", "scope": "account a",
                        "old": "complete", "new": "incomplete"}],
  "complete": {"old": true, "new": false}}
 ```
 
+`schema_version` is the version of the report format, as in a run's report.
 `added` contains NEW's orphan objects. `resolved` and `unverified` use the
 baseline finding fields above. All seven counters are always included:
 `live`, `managed`, `uncertain`, `ignored`, `orphans`, `states`, `queried_types`.

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 // Group is a heading of -h and the names of its flags, in the order shown.
@@ -29,7 +30,48 @@ func Parse(fs *flag.FlagSet, args []string, out io.Writer, help func(io.Writer))
 	if errors.Is(err, flag.ErrHelp) {
 		help(out)
 	}
+	if name, ok := strings.CutPrefix(fmt.Sprint(err), "flag provided but not defined: -"); ok && err != nil {
+		if near := nearest(fs, name); near != "" {
+			return fmt.Errorf("%w (did you mean -%s?)", err, near)
+		}
+	}
 	return err
+}
+
+// nearest returns the flag of fs closest to name, within two edits (one for
+// short names), or "".
+func nearest(fs *flag.FlagSet, name string) string {
+	limit := 2
+	if len(name) < 5 {
+		limit = 1
+	}
+	best, bestDist := "", limit+1
+	fs.VisitAll(func(f *flag.Flag) {
+		if d := editDistance(name, f.Name); d < bestDist {
+			best, bestDist = f.Name, d
+		}
+	})
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 // HelpHint is the line printed after a parse error.

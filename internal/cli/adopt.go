@@ -137,7 +137,7 @@ func adopt(o *options, orphans []model.Resource, reserved map[string]bool, sum *
 		return err
 	}
 	skipped(n)
-	fmt.Fprintf(stderr, "Wrote %d import blocks to %s. Next, in the root module:\n  terraform plan -generate-config-out=generated.tf\n", n, report.Clean(o.adopt.out))
+	fmt.Fprintf(stderr, "Wrote %d import blocks to %s. Next, in the root module:\n  %s plan -generate-config-out=generated.tf\n", n, report.Clean(o.adopt.out), tfCommand(o))
 	afterWrite()
 	return nil
 }

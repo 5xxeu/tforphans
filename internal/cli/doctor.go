@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/5xxeu/tforphans/internal/dsource"
@@ -58,12 +59,25 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	if o.format != "text" && o.format != "json" {
-		fmt.Fprintln(stderr, "error: doctor -format must be text or json")
+		fmt.Fprintln(stderr, "error: doctor -format must be text or json, not "+strconv.Quote(report.Clean(o.format)))
 		return 1
 	}
 	if err := checkRoots(&o.src); err != nil {
-		fmt.Fprintln(stderr, "error:", report.CleanLines(err.Error()))
-		return 1
+		// Doctor's job is to say what is wrong: a report with the fix
+		// and the next command, not a bare error.
+		d := doctorReport{SchemaVersion: 1, Checks: []doctorCheck{}, verbose: o.verbose, NextCommand: []string{"tforphans"}}
+		d.add("config", "ok", "command line and config parsed", "", "")
+		fix := "Check the path and the working directory"
+		if o.src.emptyDefaultRoot {
+			fix = "Run tforphans init to find the root modules, or pass a ROOT_DIR, -state-roots DIR, -scan or -plugin"
+		}
+		d.add("roots", "failed", report.CleanLines(err.Error()), "", fix)
+		code := d.result(o.doctor.offline)
+		if err := d.write(report.WithColor(stdout, colorEnabled(stdout)), o.format); err != nil {
+			fmt.Fprintln(stderr, "error:", report.Clean(err.Error()))
+			return 1
+		}
+		return code
 	}
 	if !o.quiet && isTerminal(stderr) {
 		o.run.steps = stderr

@@ -350,14 +350,14 @@ func Redact(src string) string {
 	// An S3 key is not percent-encoded and may hold '?' or '%'.
 	if bucket, key, ok, err := S3Source(src); ok {
 		if err != nil {
-			return "<invalid URL>"
+			return "<invalid S3 source: want s3://BUCKET/KEY>"
 		}
 		return "s3://" + bucket + "/" + key
 	}
 	u, err := url.Parse(src)
 	if err != nil {
-		if strings.Contains(src, "://") {
-			return "<invalid URL>"
+		if scheme := urlScheme(src); scheme != "" {
+			return "<invalid " + scheme + " URL>"
 		}
 		return src
 	}

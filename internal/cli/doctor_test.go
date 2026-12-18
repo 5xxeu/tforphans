@@ -336,12 +336,12 @@ func doctorAssertStateOnly(t *testing.T, d doctorReport, root string) {
 func TestDoctorStateErrors(t *testing.T) {
 	bin := doctorFixture(t)
 	for _, tc := range []struct{ message, fix string }{
-		{"Module source has changed", "terraform -chdir='.' init"},
-		{"Backend initialization required", "terraform -chdir='.' init"},
-		{"Required plugins are not installed", "terraform -chdir='.' init"},
-		{"please run terraform init", "terraform -chdir='.' init"},
-		{`Please run "terraform init"`, "terraform -chdir='.' init"},
-		{"Module not installed", "terraform -chdir='.' init"},
+		{"Module source has changed", "@BIN@ -chdir='.' init"},
+		{"Backend initialization required", "@BIN@ -chdir='.' init"},
+		{"Required plugins are not installed", "@BIN@ -chdir='.' init"},
+		{"please run terraform init", "@BIN@ -chdir='.' init"},
+		{`Please run "terraform init"`, "@BIN@ -chdir='.' init"},
+		{"Module not installed", "@BIN@ -chdir='.' init"},
 		{"403 Forbidden", "backend credentials"},
 		{"HTTP 401 Unauthorized", "backend credentials"},
 		{"AccessDenied", "backend credentials"},
@@ -362,7 +362,7 @@ func TestDoctorStateErrors(t *testing.T) {
 			c := doctorFindCheck(t, d, "states.read", ".")
 			// Compare with the audit's own handling of per-workspace errors.
 			audit := report.NewUnreadState(".", errors.Join(inWorkspace("default", errors.New("terraform state pull: exit status 1\n"+diagnostic)), inWorkspace("other", errors.New("terraform state pull: exit status 1\n"+diagnostic))))
-			if c.Message != report.Clean(audit.Error) || !strings.Contains(c.Remediation, tc.fix) {
+			if c.Message != report.Clean(audit.Error) || !strings.Contains(c.Remediation, strings.ReplaceAll(tc.fix, "@BIN@", shellQuote(bin))) {
 				t.Fatalf("state: %+v, want %q and %q", c, audit.Error, tc.fix)
 			}
 			if strings.Contains(out.String(), "secret attribute") {
@@ -733,7 +733,7 @@ func TestDoctorStateLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := doctorFindCheck(t, d, "states.read", ".")
-			if !strings.Contains(c.Remediation, tc.fix) {
+			if !strings.Contains(c.Remediation, strings.ReplaceAll(tc.fix, "@BIN@", shellQuote(bin))) {
 				t.Fatal(c)
 			}
 		})

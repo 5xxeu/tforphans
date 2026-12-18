@@ -122,7 +122,7 @@ func (d *doctorReport) scanPlan(ctx context.Context, o *options, name, pin strin
 		if o.doctor.offline && errors.Is(err, dsource.ErrProviderNotInstalled) {
 			status = "skipped"
 		}
-		d.add(id, status, report.NewUnreadState(pin, err).Error, pin, "terraform -chdir="+shellQuote(pin)+" init")
+		d.add(id, status, report.NewUnreadState(pin, err).Error, pin, tfCommand(o)+" -chdir="+shellQuote(pin)+" init")
 		if doctorResponseError(err) {
 			d.incomplete = true
 		}
