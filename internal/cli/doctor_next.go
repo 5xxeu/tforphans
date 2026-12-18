@@ -104,6 +104,15 @@ func shellArg(s string) string {
 	return shellQuote(s)
 }
 
+// tfCommand is how a fix names Terraform: "terraform" as is, or the binary
+// the user passed with -terraform (a wrapper, a path, a different name).
+func tfCommand(o *options) string {
+	if o.src.terraformBin == "" || o.src.terraformBin == "terraform" {
+		return "terraform"
+	}
+	return shellQuote(o.src.terraformBin)
+}
+
 func shellQuote(s string) string {
 	if strings.Contains(s, "  ") {
 		parts := strings.Split(s, " ")

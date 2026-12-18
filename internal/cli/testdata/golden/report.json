@@ -53,7 +53,8 @@
     "failed_sources": [
       {
         "source": "plugin2",
-        "error": "plugin2: exit status 3"
+        "error": "plugin2: exit status 3",
+        "category": "other"
       }
     ],
     "managed_by_identity": 1,

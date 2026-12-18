@@ -116,6 +116,16 @@ func (d *doctorReport) states(ctx context.Context, o *options, roots []string) [
 	return all
 }
 
+// needsInit tells whether a lower-cased Terraform error asks for init.
+func needsInit(message string) bool {
+	for _, text := range []string{"module source has changed", "backend initialization required", "required plugins are not installed", "please run terraform init", "run terraform init", "not initialized", "initialization required", "initialization is required", "module not installed", `run "terraform init"`, "run 'terraform init'"} {
+		if strings.Contains(message, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func doctorStateRemediation(root string, err error, o *options) string {
 	var size *state.TooLargeError
 	if errors.As(err, &size) {
@@ -126,15 +136,13 @@ func doctorStateRemediation(root string, err error, o *options) string {
 		return "Increase -source-timeout or check backend connectivity"
 	}
 	message := strings.ToLower(err.Error())
-	for _, text := range []string{"module source has changed", "backend initialization required", "required plugins are not installed", "please run terraform init", "run terraform init", "not initialized", "initialization required", "initialization is required", "module not installed", `run "terraform init"`, "run 'terraform init'"} {
-		if strings.Contains(message, text) {
-			if o.src.terragrunt {
-				if kind, e := tf.TerragruntKind(root); e == nil && kind != tf.TerragruntNone {
-					return "cd " + shellQuote(root) + " && terragrunt run -- init"
-				}
+	if needsInit(message) {
+		if o.src.terragrunt {
+			if kind, e := tf.TerragruntKind(root); e == nil && kind != tf.TerragruntNone {
+				return "cd " + shellQuote(root) + " && terragrunt run -- init"
 			}
-			return "terraform -chdir=" + shellQuote(root) + " init"
 		}
+		return tfCommand(o) + " -chdir=" + shellQuote(root) + " init"
 	}
 	for _, text := range []string{"403", "401", "accessdenied", "access denied", "unauthorized", "forbidden"} {
 		if strings.Contains(message, text) {

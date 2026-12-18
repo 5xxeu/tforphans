@@ -82,7 +82,12 @@ func TestCheckRoots(t *testing.T) {
 	} {
 		code, stdout, stderr := runReportTest(t, append([]string{"-no-config"}, c.args...)...)
 		if c.args != nil && c.args[0] == "doctor" {
+			// Doctor answers with a report, not a bare error.
 			code, stdout, stderr = runReportTest(t, "doctor", "-no-config", c.args[1])
+			if code != exitOrphans || stderr != "" || !strings.Contains(stdout, "Result: BLOCKED") || !strings.Contains(stdout, c.want) || !strings.Contains(stdout, "tforphans doctor") {
+				t.Errorf("%v: exit %d\nstdout %q\nstderr %q", c.args, code, stdout, stderr)
+			}
+			continue
 		}
 		if code != exitError || stdout != "" || !strings.Contains(stderr, "error: "+c.want) {
 			t.Errorf("%v: exit %d\nstdout %q\nstderr %q", c.args, code, stdout, stderr)

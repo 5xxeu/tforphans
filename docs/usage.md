@@ -157,6 +157,10 @@ ignored    vault_policy  tmp-1   id=tmp-1   ignore rule .tforphans-ignore:3: vau
 unmanaged  vault_mount   kv      path=kv    closest: vault_mount.kv in infra (default): its identity has no namespace
 ```
 
+With more than 20 live objects the text groups objects of the same status,
+type and reason into one row with the first as an example; `-v` lists every
+object, and the JSON always does.
+
 A managed or uncertain object names the state address and where that state
 was read; an ignored one the file and line or preset of the rule; an
 unmanaged one up to three state instances that share a key value and what

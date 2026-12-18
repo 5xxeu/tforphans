@@ -528,7 +528,11 @@ func parseFlags(argv []string, out io.Writer) (*options, error) {
 	switch o.format {
 	case "", "text", "json", "summary":
 	default:
-		return nil, fmt.Errorf("unknown -format %q", o.format)
+		values := "text, json or summary"
+		if o.doctor != nil {
+			values = "text or json" // doctor has no summary
+		}
+		return nil, fmt.Errorf("unknown -format %q: use %s", report.Clean(o.format), values)
 	}
 	// Repeated names are merged (-arg region=a -arg region=b): two
 	// attributes of one name would make terraform reject the whole query.

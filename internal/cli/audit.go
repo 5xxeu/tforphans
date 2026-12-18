@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -19,6 +20,14 @@ import (
 	"github.com/5xxeu/tforphans/internal/tf"
 )
 
+// failSource records a source that failed as a whole, with the cause the
+// failed queries are grouped by.
+func failSource(sum *report.Summary, source string, err error) {
+	f := tf.Failure{Message: err.Error()}
+	f.Classify()
+	sum.FailSourceAs(source, f.Category, err)
+}
+
 // loadIgnore reads the ignore file and adds the presets asked for and,
 // unless -no-default-presets, the default ones.
 func loadIgnore(ctx context.Context, ig ignoreOptions) (*report.Ignore, error) {
@@ -28,7 +37,12 @@ func loadIgnore(ctx context.Context, ig ignoreOptions) (*report.Ignore, error) {
 	}
 	ignore, err := report.LoadIgnore(ctx, ignorePath, optional)
 	if err != nil {
-		return nil, fmt.Errorf("ignore file: %w", err)
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return nil, fmt.Errorf("ignore file: %w", err)
+		}
+		// A parse error names a line; say which file.
+		return nil, fmt.Errorf("ignore file %s: %w", report.Clean(ignorePath), err)
 	}
 	names := slices.Clone(ig.presets)
 	if !ig.noDefaults {
@@ -178,7 +192,7 @@ func queryRoots(ctx context.Context, o *options, idx *state.Index, sum *report.S
 			// The others still run. When the failure came before the state
 			// was read, its objects would show as unmanaged (and adopt
 			// would import them again): the state counts as unread.
-			sum.FailSource(root, err)
+			failSource(sum, root, err)
 			var qe queryError
 			if !errors.As(err, &qe) {
 				sum.UnreadStates = append(sum.UnreadStates, report.NewUnreadState(root, err))
@@ -236,7 +250,7 @@ func runScans(ctx context.Context, o *options, idx *state.Index, stateDirs []str
 			if ctx.Err() != nil {
 				return nil, err
 			}
-			sum.FailSource("-scan "+name, err)
+			failSource(sum, "-scan "+name, err)
 			continue
 		}
 		for _, l := range res.Listings {
@@ -310,7 +324,7 @@ func runPlugins(ctx context.Context, o *options, sum *report.Summary) ([]model.R
 			if ctx.Err() != nil {
 				return nil, err
 			}
-			sum.FailSource(fmt.Sprintf("plugin%d", i+1), err)
+			failSource(sum, fmt.Sprintf("plugin%d", i+1), err)
 			continue
 		}
 		// Before -types and dedupe: the plugin was asked about its
@@ -515,7 +529,7 @@ func writeReport(ctx context.Context, o *options, idx *state.Index, stateDirs []
 			err = report.TextWith(textOut, out.shown, out.uncertain, report.TextOptions{New: out.baseline != nil, Incomplete: !sum.Complete})
 		}
 		if err == nil {
-			err = report.ExplainText(textOut, sum.Explain)
+			err = report.ExplainText(textOut, sum.Explain, o.verbose)
 		}
 	}
 	if err != nil {

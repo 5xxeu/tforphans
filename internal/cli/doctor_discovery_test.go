@@ -204,7 +204,7 @@ func TestDoctorTerminalControlCharacters(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := doctorFindCheck(t, d, "root.initialized", report.Clean(root))
-			if c.Remediation != "terraform -chdir="+shellQuote(root)+" init" {
+			if c.Remediation != shellQuote(bin)+" -chdir="+shellQuote(root)+" init" {
 				t.Fatalf("JSON changed remediation: %q", c.Remediation)
 			}
 			if !strings.Contains(strings.Join(d.NextCommand, " "), "<argument with control characters>") || strings.Contains(strings.Join(d.NextCommand, " "), "owned") {

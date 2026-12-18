@@ -130,7 +130,10 @@ func CompareSnapshots(old, current Snapshot) Diff {
 func (d Diff) JSON(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(d)
+	return enc.Encode(struct {
+		SchemaVersion int `json:"schema_version"`
+		Diff
+	}{SchemaVersion, d})
 }
 
 func (d Diff) Text(w io.Writer, verbose bool) error {

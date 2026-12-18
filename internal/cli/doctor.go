@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/5xxeu/tforphans/internal/dsource"
@@ -58,12 +59,27 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	if o.format != "text" && o.format != "json" {
-		fmt.Fprintln(stderr, "error: doctor -format must be text or json")
+		fmt.Fprintln(stderr, "error: doctor -format must be text or json, not "+strconv.Quote(report.Clean(o.format)))
 		return 1
 	}
 	if err := checkRoots(&o.src); err != nil {
-		fmt.Fprintln(stderr, "error:", report.CleanLines(err.Error()))
-		return 1
+		// Doctor's job is to say what is wrong: a report with the fix
+		// and the next command, not a bare error.
+		d := doctorReport{SchemaVersion: 1, Checks: []doctorCheck{}, verbose: o.verbose}
+		d.NextCommand = doctorNext(doctorConfiguredArgs(o, d.fixes), d.fixes)
+		d.recheck = doctorRecheckFlags(o)
+		d.add("config", "ok", "command line and config parsed", "", "")
+		fix := "Check the path and the working directory"
+		if o.src.emptyDefaultRoot {
+			fix = "Run tforphans init to find the root modules, or pass a ROOT_DIR, -state-roots DIR, -scan or -plugin"
+		}
+		d.add("roots", "failed", report.CleanLines(err.Error()), "", fix)
+		code := d.result(o.doctor.offline)
+		if err := d.write(report.WithColor(stdout, colorEnabled(stdout)), o.format); err != nil {
+			fmt.Fprintln(stderr, "error:", report.Clean(err.Error()))
+			return 1
+		}
+		return code
 	}
 	if !o.quiet && isTerminal(stderr) {
 		o.run.steps = stderr
@@ -201,12 +217,7 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 		d.add("run", "failed", "diagnostics interrupted or overall timeout exceeded", "", "Increase -timeout or retry")
 	}
 	d.NextCommand = doctorNext(doctorConfiguredArgs(o, d.fixes), d.fixes)
-	if o.doctor.offline {
-		d.recheck = append(d.recheck, "-offline")
-	}
-	if o.doctor.checkAuth {
-		d.recheck = append(d.recheck, "-check-auth")
-	}
+	d.recheck = doctorRecheckFlags(o)
 	code := d.result(o.doctor.offline)
 	if err := d.write(report.WithColor(stdout, colorEnabled(stdout)), o.format); err != nil {
 		fmt.Fprintln(stderr, "error:", report.Clean(err.Error()))
@@ -217,4 +228,18 @@ func runDoctor(ctx context.Context, argv []string, stdout, stderr io.Writer) int
 
 func doctorIgnoreKey(key string) bool {
 	return key == "ignore" || key == "ignore-preset" || key == "no-default-presets"
+}
+
+// doctorRecheckFlags are the flags a repeated doctor run keeps: the next
+// command drops them, and a check meant to stay offline must not read a
+// backend.
+func doctorRecheckFlags(o *options) []string {
+	var flags []string
+	if o.doctor.offline {
+		flags = append(flags, "-offline")
+	}
+	if o.doctor.checkAuth {
+		flags = append(flags, "-check-auth")
+	}
+	return flags
 }
