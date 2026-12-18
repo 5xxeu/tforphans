@@ -191,8 +191,9 @@ func (ix *seenIndex) find(sk seenKey, provider string) (Seen, bool) {
 }
 
 // seenAs finds r among the objects seen this run. Only the listing that
-// found r, run again unchanged (same source, address, fingerprint and scope),
-// can say what became of it: equal keys from another root, plugin or
+// found r, run again unchanged (same source, address, fingerprint and a
+// scope that confirms where it looked, see scopeConfirmed), can say what
+// became of it: equal keys from another root, plugin or
 // changed block may be another object (another Vault, another project),
 // as for resolution. Plugins never qualify. Several matches with a
 // compatible provider give the least certain status: uncertain, then
@@ -205,7 +206,7 @@ func seenAs(r model.Resource, seen *seenIndex, old, current map[[2]string]Listin
 	listing := [2]string{r.Source, r.ListAddress}
 	before, ok1 := old[listing]
 	now, ok2 := current[listing]
-	if !ok1 || !ok2 || before.Fingerprint == "" || before.Fingerprint != now.Fingerprint || before.Scope == nil || now.Scope == nil || !maps.Equal(before.Scope, now.Scope) {
+	if !ok1 || !ok2 || before.Fingerprint == "" || before.Fingerprint != now.Fingerprint || !scopeConfirmed(before.Scope) || !scopeConfirmed(now.Scope) || !maps.Equal(before.Scope, now.Scope) {
 		return Seen{}, false
 	}
 	return seen.find(seenKey{k, r.Source, r.ListAddress}, r.ProviderSource)

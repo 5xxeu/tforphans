@@ -383,13 +383,21 @@ func TestBaselineTransitionUnknownLocation(t *testing.T) {
 	unknownScope, changedScope := l, l
 	unknownScope.Scope = nil
 	changedScope.Scope = map[string]string{"account": "b"}
+	// Equal scopes that confirm nothing: the identity data source answered
+	// project "" (or only empty values) on both runs, which may be two
+	// different projects.
+	emptyProject, allEmpty := l, l
+	emptyProject.Scope = map[string]string{"project": "", "region": "r1"}
+	allEmpty.Scope = map[string]string{"region": "", "zone": ""}
 	for name, sums := range map[string][2]Summary{
-		"changed listing":       {same, {Listings: []Listing{changed}}},
-		"old scope unknown":     {{Listings: []Listing{unknownScope}}, same},
-		"new scope unknown":     {same, {Listings: []Listing{unknownScope}}},
-		"scope changed":         {same, {Listings: []Listing{changedScope}}},
-		"no listing evidence":   {{}, {}},
-		"listing not run again": {same, {}},
+		"empty project both runs": {{Listings: []Listing{emptyProject}}, {Listings: []Listing{emptyProject}}},
+		"all values empty":        {{Listings: []Listing{allEmpty}}, {Listings: []Listing{allEmpty}}},
+		"changed listing":         {same, {Listings: []Listing{changed}}},
+		"old scope unknown":       {{Listings: []Listing{unknownScope}}, same},
+		"new scope unknown":       {same, {Listings: []Listing{unknownScope}}},
+		"scope changed":           {same, {Listings: []Listing{changedScope}}},
+		"no listing evidence":     {{}, {}},
+		"listing not run again":   {same, {}},
 	} {
 		_, res = CompareRun([]model.Resource{a}, nil, sums[0], sums[1], []Seen{{Resource: a, Status: BecameIgnored, Rule: "gke"}}, nil)
 		if res.Resolved != 0 || res.UnverifiedFindings[0].Transition != "" {
