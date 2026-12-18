@@ -90,3 +90,15 @@ func TestDoctorBlockedKeepsOfflineAndAuth(t *testing.T) {
 		t.Errorf("the check again command lost the flags:\n%s", stdout)
 	}
 }
+
+func TestUnknownFormatNamesOnlyAllowedValues(t *testing.T) {
+	t.Chdir(t.TempDir())
+	_, err := parseFlags([]string{"doctor", "-no-config", "-format", "xml"}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "use text or json") || strings.Contains(err.Error(), "summary") {
+		t.Errorf("doctor: %v", err)
+	}
+	_, err = parseFlags([]string{"-no-config", "-format", "xml"}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "text, json or summary") {
+		t.Errorf("audit: %v", err)
+	}
+}
