@@ -1,7 +1,9 @@
 name: ci-rerun
 
 # A nightly ci run whose jobs never started (GitHub had no runner for them,
-# usually macOS) is re-run once, so that a lack of runners is not a red badge.
+# usually macOS) is re-run, at most twice: a lack of runners often lasts
+# longer than one attempt, so the second re-run waits first. It keeps the
+# badge from turning red for a missing runner.
 # A job that started and failed is never re-run here: that is a real failure.
 on:
   workflow_run:
@@ -16,21 +18,26 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: re-run jobs that never started
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           # Jobs that did not succeed and ran no step: never acquired a runner.
           bad=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length')
           unstarted=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and (.steps | length) == 0)] | length')
           echo "not successful: $bad, never started: $unstarted"
           if [ "$bad" -gt 0 ] && [ "$bad" = "$unstarted" ]; then
+            # The first re-run follows at once; the second waits for runners.
+            if [ "$ATTEMPT" -ge 2 ]; then
+              sleep 600
+            fi
             gh run rerun "$RUN_ID" --failed -R "$REPO"
           else
             echo "a job that started failed: not re-running"
