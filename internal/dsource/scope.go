@@ -17,13 +17,19 @@ type dataState struct {
 		Type      string `json:"type"`
 		Name      string `json:"name"`
 		Instances []struct {
+			IndexKey   any            `json:"index_key"`
 			Attributes map[string]any `json:"attributes"`
 		} `json:"instances"`
 	} `json:"resources"`
 }
 
+// decodeDataState parses the state of a data source read; empty data is an
+// empty document.
 func decodeDataState(stateData []byte) (*dataState, error) {
 	var st dataState
+	if len(stateData) == 0 {
+		return &st, nil
+	}
 	if err := model.DecodeJSON(stateData, &st); err != nil {
 		return nil, fmt.Errorf("decode data source state: %w", err)
 	}
@@ -72,20 +78,13 @@ func (st *dataState) parentIDs(addr string, only []string) []string {
 // unknownScopes reports -scan-scope values that name no parent the scan
 // read: a typo would otherwise look like a zone without objects. The state
 // is decoded once, however many zones are named.
-func unknownScopes(stateData []byte, blocks []block, a Adapter, limit map[string][]string) ([]tf.Failure, error) {
+func unknownScopes(st *dataState, blocks []block, a Adapter, limit map[string][]string) ([]tf.Failure, error) {
 	var out []tf.Failure
-	var st *dataState
 	for _, sc := range a.Scopes {
 		vals := limit[sc.Arg]
 		addr := "data." + sc.Parent + ".all"
 		if len(vals) == 0 || !slices.ContainsFunc(blocks, func(b block) bool { return b.addr() == addr }) {
 			continue
-		}
-		if st == nil {
-			var err error
-			if st, err = decodeDataState(stateData); err != nil {
-				return nil, err
-			}
 		}
 		// One pass for all names: ids and names that were listed.
 		all := st.parentIDs(addr, nil)
@@ -117,24 +116,8 @@ func unknownScopes(stateData []byte, blocks []block, a Adapter, limit map[string
 
 // parentNames returns the names of the parents (zones, accounts) by ID, by
 // parent block address.
-func parentNames(stateData []byte) (map[string]map[string]string, error) {
+func parentNames(st *dataState) map[string]map[string]string {
 	names := map[string]map[string]string{}
-	if stateData == nil {
-		return names, nil
-	}
-	var st struct {
-		Resources []struct {
-			Mode      string `json:"mode"`
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Instances []struct {
-				Attributes map[string]any `json:"attributes"`
-			} `json:"instances"`
-		} `json:"resources"`
-	}
-	if err := model.DecodeJSON(stateData, &st); err != nil {
-		return nil, fmt.Errorf("decode data source state: %w", err)
-	}
 	for _, r := range st.Resources {
 		addr := "data." + r.Type + "." + r.Name
 		if r.Mode != "data" || r.Name != "all" {
@@ -153,7 +136,7 @@ func parentNames(stateData []byte) (map[string]map[string]string, error) {
 			}
 		}
 	}
-	return names, nil
+	return names
 }
 
 // failureScopes names the scope of failures of one instance of a scoped

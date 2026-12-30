@@ -25,7 +25,7 @@ func zonesState(n int) []byte {
 func TestUnknownScopes(t *testing.T) {
 	a := Adapter{Scopes: []Scope{{Arg: "zone_id", Parent: "cloudflare_zones"}}}
 	blocks := []block{{dsType: "cloudflare_zones", label: "all"}}
-	got, err := unknownScopes(zonesState(3), blocks, a, map[string][]string{"zone_id": {"id1", "zone2.example", "typo", ""}})
+	got, err := unknownScopes(mustState(t, zonesState(3)), blocks, a, map[string][]string{"zone_id": {"id1", "zone2.example", "typo", ""}})
 	if err != nil || len(got) != 2 || got[0].Address != "-scan-scope zone_id=typo" || got[1].Address != "-scan-scope zone_id=" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -35,11 +35,21 @@ func TestUnknownScopes(t *testing.T) {
 		vals[i] = fmt.Sprintf("id%d", i)
 	}
 	start := time.Now()
-	got, err = unknownScopes(zonesState(n), blocks, a, map[string][]string{"zone_id": vals})
+	got, err = unknownScopes(mustState(t, zonesState(n)), blocks, a, map[string][]string{"zone_id": vals})
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %d failures, %v", len(got), err)
 	}
 	if took := time.Since(start); took > 30*time.Second {
 		t.Errorf("took %s", took)
 	}
+}
+
+// mustState decodes a data source state for the steps that take the document.
+func mustState(t testing.TB, raw []byte) *dataState {
+	t.Helper()
+	st, err := decodeDataState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
 }

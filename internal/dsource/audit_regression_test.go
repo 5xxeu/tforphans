@@ -39,7 +39,7 @@ func TestAuditCloudflareContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := extract(raw, []block{b}, Cloudflare, s, nil)
+			got, err := extract(mustState(t, raw), []block{b}, Cloudflare, s, nil)
 			if err != nil || len(got) != 1 {
 				t.Fatalf("extract: len=%d err=%v", len(got), err)
 			}
@@ -84,7 +84,7 @@ func TestAuditProxmoxLegacyClone(t *testing.T) {
 		listings: []listing{{resourceType: "proxmox_virtual_environment_vm"}}}
 	raw := []byte(`{"resources":[{"mode":"data","type":"proxmox_virtual_environment_vms","name":"all",
 		"instances":[{"attributes":{"vms":[{"vm_id":123,"node_name":"pve1"}]}}]}]}`)
-	got, err := extract(raw, []block{b}, Proxmox, &schema{}, nil)
+	got, err := extract(mustState(t, raw), []block{b}, Proxmox, &schema{}, nil)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("extract: len=%d err=%v", len(got), err)
 	}

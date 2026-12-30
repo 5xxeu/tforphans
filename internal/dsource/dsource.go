@@ -421,14 +421,13 @@ func Run(ctx context.Context, a Adapter, opt Options) (*Result, error) {
 	// A type counts as listed when one of its blocks read something: an
 	// unscoped block, or a scoped one with no failed instance or at least
 	// one instance that worked (one whose every zone failed listed nothing).
-	instances, err := instanceKeys(stateData)
+	// The state is decoded once: every step below reads the same document.
+	st, err := decodeDataState(stateData)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.Name, err)
 	}
-	names, err := parentNames(stateData)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", a.Name, err)
-	}
+	instances := instanceKeys(st)
+	names := parentNames(st)
 	listed := map[string]bool{}
 	for _, b := range blocks {
 		keys := instances[b.addr()]
@@ -470,23 +469,23 @@ func Run(ctx context.Context, a Adapter, opt Options) (*Result, error) {
 	if len(blocks) == 0 {
 		return res, nil
 	}
-	cut, err := truncated(stateData, blocks, a)
+	cut, err := truncated(st, blocks, a)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.Name, err)
 	}
 	res.Failed = append(res.Failed, cut...)
-	missing, err := unknownScopes(stateData, blocks, a, opt.Scope)
+	missing, err := unknownScopes(st, blocks, a, opt.Scope)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.Name, err)
 	}
 	res.Failed = append(res.Failed, missing...)
 
-	res.Resources, err = extract(stateData, blocks, a, sch, opt.Scope)
+	res.Resources, err = extract(st, blocks, a, sch, opt.Scope)
 	if err != nil {
 		return nil, err
 	}
 	if a.Finish != nil {
-		ctxAttrs, err := contextAttrs(stateData, p.context)
+		ctxAttrs, err := contextAttrs(st, p.context)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Name, err)
 		}
@@ -1171,24 +1170,8 @@ func splitErrors(out []byte, max int) ([]diagErr, []string) {
 }
 
 // contextAttrs returns the attributes of the context data sources read.
-func contextAttrs(stateData []byte, names []string) (map[string]map[string]any, error) {
+func contextAttrs(st *dataState, names []string) (map[string]map[string]any, error) {
 	out := map[string]map[string]any{}
-	if len(stateData) == 0 {
-		return out, nil
-	}
-	var st struct {
-		Resources []struct {
-			Mode      string `json:"mode"`
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Instances []struct {
-				Attributes map[string]any `json:"attributes"`
-			} `json:"instances"`
-		} `json:"resources"`
-	}
-	if err := model.DecodeJSON(stateData, &st); err != nil {
-		return nil, fmt.Errorf("decode data source state: %w", err)
-	}
 	for _, r := range st.Resources {
 		if r.Mode == "data" && r.Name == "context" && slices.Contains(names, r.Type) && len(r.Instances) == 1 {
 			out[r.Type] = r.Instances[0].Attributes
@@ -1199,24 +1182,8 @@ func contextAttrs(stateData []byte, names []string) (map[string]map[string]any, 
 
 // instanceKeys returns the instance keys (zone IDs) of each data block in
 // the state; an instance without a key has "".
-func instanceKeys(stateData []byte) (map[string][]string, error) {
+func instanceKeys(st *dataState) map[string][]string {
 	out := map[string][]string{}
-	if len(stateData) == 0 {
-		return out, nil
-	}
-	var st struct {
-		Resources []struct {
-			Mode      string `json:"mode"`
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Instances []struct {
-				IndexKey any `json:"index_key"`
-			} `json:"instances"`
-		} `json:"resources"`
-	}
-	if err := json.Unmarshal(stateData, &st); err != nil {
-		return nil, fmt.Errorf("decode data source state: %w", err)
-	}
 	for _, r := range st.Resources {
 		if r.Mode != "data" {
 			continue
@@ -1228,27 +1195,13 @@ func instanceKeys(stateData []byte) (map[string][]string, error) {
 			out[addr] = append(out[addr], k)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // truncated reports listings that may have stopped early: a data source
 // instance that returned max_items objects, and every block iterating over
 // a parent list that did (zones beyond the cut were never read).
-func truncated(stateData []byte, blocks []block, a Adapter) ([]tf.Failure, error) {
-	var st struct {
-		Resources []struct {
-			Mode      string `json:"mode"`
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Instances []struct {
-				IndexKey   any            `json:"index_key"`
-				Attributes map[string]any `json:"attributes"`
-			} `json:"instances"`
-		} `json:"resources"`
-	}
-	if err := model.DecodeJSON(stateData, &st); err != nil {
-		return nil, fmt.Errorf("decode data source state: %w", err)
-	}
+func truncated(st *dataState, blocks []block, a Adapter) ([]tf.Failure, error) {
 	byAddr := map[string]block{}
 	for _, b := range blocks {
 		byAddr[b.addr()] = b
@@ -1408,29 +1361,12 @@ func listItems(attrs map[string]any, spec ListSpec) []map[string]any {
 	return out
 }
 
-func extract(stateData []byte, blocks []block, a Adapter, s *schema, limit map[string][]string) ([]model.Resource, error) {
-	var st struct {
-		Resources []struct {
-			Mode      string `json:"mode"`
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Instances []struct {
-				IndexKey   any            `json:"index_key"`
-				Attributes map[string]any `json:"attributes"`
-			} `json:"instances"`
-		} `json:"resources"`
-	}
-	if err := model.DecodeJSON(stateData, &st); err != nil {
-		return nil, fmt.Errorf("%s: decode data source state: %w", a.Name, err)
-	}
+func extract(st *dataState, blocks []block, a Adapter, s *schema, limit map[string][]string) ([]model.Resource, error) {
 	byAddr := map[string]block{}
 	for _, b := range blocks {
 		byAddr[b.addr()] = b
 	}
-	names, err := parentNames(stateData)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", a.Name, err)
-	}
+	names := parentNames(st)
 	// A parent block lists its own type (cloudflare_zones lists zones).
 	parentScope := map[string]*Scope{}
 	for i := range a.Scopes {
