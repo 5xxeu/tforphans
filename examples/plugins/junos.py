@@ -196,20 +196,38 @@ def parse_args(argv):
     return args
 
 
+class Repeated(ValueError):
+    pass
+
+
+def no_repeats(pairs):
+    """object_pairs_hook: json keeps the last of repeated keys, which
+    would silently drop the objects of the first."""
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise Repeated("repeated key")
+    return dict(pairs)
+
+
 def main():
     try:
-        data = json.loads(read(parse_args(sys.argv[1:])))
+        data = json.loads(read(parse_args(sys.argv[1:])), object_pairs_hook=no_repeats)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
         # An error line, not a failed command: the run goes on with the
         # other plugins and reports this device as not checked. Never echo
         # the input: it may be the configuration.
-        if isinstance(e, ValueError):
+        if isinstance(e, Repeated):
+            fail("junos: the configuration has a repeated JSON key (ambiguous)")
+        elif isinstance(e, ValueError):
             fail("junos: the configuration is not JSON (show configuration | display json)")
         else:
             fail(f"junos: cannot read the configuration: {type(e).__name__}: {e}")
         return 0
     # "show configuration | display json" always wraps the configuration;
     # anything else (an rpc-error, another command) is not one.
+    if isinstance(data, dict) and "rpc-error" in data:
+        fail("junos: the response has an rpc-error next to the configuration")
+        return 0
     conf = data.get("configuration") if isinstance(data, dict) else None
     if not isinstance(conf, dict):
         fail("junos: no configuration object in the input (show configuration | display json)")
