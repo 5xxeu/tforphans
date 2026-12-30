@@ -64,9 +64,12 @@ fail() {
 
 # jq -s runs even on a blank response. Require one document before
 # applying filters that can legitimately select no resources.
+# Every mount must be an object with a non-empty string type: a damaged
+# entry would otherwise fall into the generic case and lose its roles.
 entries='if length == 1 and (.[0].data | type == "object")
+		and (.[0].data | all(.[]; type == "object" and (.type | type == "string" and length > 0)))
 	then .[0].data | to_entries[]
-	else error("expected one response with a data object") end'
+	else error("expected one response with a data object of mounts that have a type") end'
 names='if length == 1 and (.[0] | type == "array") and (.[0] | all(.[]; type == "string" and length > 0))
 	then .[0][]
 	else error("expected one array of names") end'

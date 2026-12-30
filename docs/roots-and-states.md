@@ -41,7 +41,9 @@ resources may then show up as unmanaged; the coverage line names each unread
 root with the line of the error that says why, and so does
 `summary.unread_states` (`[{"root": ..., "error": ...}]`). A workspace that
 fails does not drop the others: their states still count, and the warning
-names the workspace. Directories that cannot be read are skipped with a
+names the workspace. A `-state-roots` directory that yields no root at all (an empty
+checkout, Terragrunt units without `-terragrunt`) is listed in `summary.unread_states` with an error
+starting `no_roots_found`: the coverage is incomplete, `-strict` exits 1 and `adopt` refuses. Directories that cannot be read are skipped with a
 warning, and so is a directory without a backend found where a `.tf` or
 `.tf.json` file cannot be read or parsed (a broken symlink, a stray `}`):
 it may be a root, so it counts as an unread state. More than `-max-roots` root modules (200 by default) stop the run
