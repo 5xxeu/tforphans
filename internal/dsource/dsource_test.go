@@ -184,7 +184,7 @@ func TestExtract(t *testing.T) {
 		}),
 	}}
 	data, _ := json.Marshal(state)
-	got, err := extract(data, blocks, Cloudflare, s, nil)
+	got, err := extract(mustState(t, data), blocks, Cloudflare, s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestTruncated(t *testing.T) {
 		dataRes("cloudflare_dns_records", "by_zone_id", "z1", []any{map[string]any{"id": "r1"}, map[string]any{"id": "r2"}, map[string]any{"id": "r3"}}),
 	}}
 	data, _ := json.Marshal(state)
-	got, err := truncated(data, blocks, Cloudflare)
+	got, err := truncated(mustState(t, data), blocks, Cloudflare)
 	if err != nil {
 		t.Fatal(err)
 	}
