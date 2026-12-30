@@ -37,6 +37,32 @@ var Cloudflare = Adapter{
 		"cloudflare_zero_trust_device_custom_profile":    {"cloudflare_device_settings_policy"},
 	},
 	Keep: cloudflareKeep,
+	// Pages projects are listed by UUID, but the provider stores the
+	// project name as the ID of the managed resource and imports by it.
+	Lists: map[string]ListSpec{
+		"cloudflare_pages_projects": {Field: "name", Key: "id"},
+	},
+	// Without is_deleted the Zero Trust tunnel listings include deleted
+	// objects (the schema says "if empty, all ... will be included").
+	FixedArgs: map[string]map[string]string{
+		"cloudflare_zero_trust_tunnel_cloudflareds":                 {"is_deleted": "false"},
+		"cloudflare_zero_trust_tunnel_cloudflared_routes":           {"is_deleted": "false"},
+		"cloudflare_zero_trust_tunnel_cloudflared_virtual_networks": {"is_deleted": "false"},
+		"cloudflare_zero_trust_tunnel_warp_connectors":              {"is_deleted": "false"},
+	},
+	// Import paths that differ from "<scope>/<id>": checked against the
+	// provider's ImportState (5.26.0 and 5.30.0).
+	ImportPath: func(resourceType, scopeArg, scopeVal, id, def string) string {
+		switch resourceType {
+		case "cloudflare_workers_custom_domain":
+			if scopeArg == "account_id" {
+				return scopeVal + "/" + id // <account_id>/<domain_id>
+			}
+		case "cloudflare_origin_ca_certificate":
+			return id // <certificate_id>
+		}
+		return def
+	},
 	// The provider cannot list a zone whose records have data of
 	// different shapes (data.flags is a number for CAA and a string for
 	// NAPTR: cloudflare/terraform-provider-cloudflare#5581); such a zone is
@@ -83,6 +109,10 @@ var cloudflareManagedRulesets = map[string]bool{
 // resources of their own.
 func cloudflareKeep(resourceType string, item map[string]any) bool {
 	switch resourceType {
+	case "cloudflare_zero_trust_tunnel_cloudflared", "cloudflare_zero_trust_tunnel_cloudflared_route",
+		"cloudflare_zero_trust_tunnel_cloudflared_virtual_network", "cloudflare_zero_trust_tunnel_warp_connector":
+		// Deleted objects stay in the API for a while.
+		return item["deleted_at"] == nil
 	case "cloudflare_ruleset":
 		id, _ := item["id"].(string)
 		return !(item["kind"] == "managed" && cloudflareManagedRulesets[id])

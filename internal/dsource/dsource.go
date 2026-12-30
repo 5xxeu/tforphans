@@ -74,6 +74,14 @@ type Adapter struct {
 	NotApplicable func(message string) bool
 	// ImportID overrides the "<scope>/<id>" import ID convention.
 	ImportID func(resourceType string, item map[string]any, id string) string
+	// ImportPath adjusts the "<scope>/<id>" import ID of a scoped listing
+	// for types whose provider parses another path (scopeArg is the scope
+	// argument, scopeVal its value, def the default path).
+	ImportPath func(resourceType, scopeArg, scopeVal, id, def string) string
+	// FixedArgs sets arguments, by data source type, in the generated
+	// block, when the schema has them (HCL literals). They are part of
+	// the block text, so changing them changes the listing fingerprint.
+	FixedArgs map[string]map[string]string
 	// Context lists data sources read along with the listings, not
 	// listed themselves; their attributes go to Finish.
 	Context []string
@@ -666,6 +674,7 @@ type block struct {
 	parent   string // address of the parent block
 	listings []listing
 	maxItems bool     // the data source takes max_items
+	fixed    []string // "name = value" lines (Adapter.FixedArgs)
 	exclude  []string // parent IDs (zones, accounts) whose read failed
 	// only, when set, limits the instances to these parent IDs or names
 	// (-scan-scope, or a half of them while a crash is isolated).
@@ -760,10 +769,11 @@ type plan struct {
 	skipped  []tf.Skip
 	ds       map[string]string // resource type -> plural data source
 	schema   *schema
+	fixed    map[string]map[string]string // Adapter.FixedArgs
 }
 
 func buildPlan(s *schema, a Adapter, opt Options) plan {
-	p := plan{ds: map[string]string{}, schema: s}
+	p := plan{ds: map[string]string{}, schema: s, fixed: a.FixedArgs}
 	types := make([]string, 0, len(s.Resources))
 	for t := range s.Resources {
 		if (len(opt.Include) == 0 || opt.Include.Match(t)) && !opt.Exclude.Match(t) {
@@ -863,7 +873,20 @@ func (p plan) blocks() []block {
 		if b, ok := byKey[k]; ok {
 			return b
 		}
-		byKey[k] = &block{dsType: dsType, label: label, maxItems: p.schema != nil && p.schema.hasMaxItems(dsType)}
+		nb := &block{dsType: dsType, label: label, maxItems: p.schema != nil && p.schema.hasMaxItems(dsType)}
+		if p.schema != nil {
+			names := make([]string, 0, len(p.fixed[dsType]))
+			for n := range p.fixed[dsType] {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			for _, n := range names {
+				if _, ok := p.schema.DataSources[dsType].Block.Attributes[n]; ok {
+					nb.fixed = append(nb.fixed, n+" = "+p.fixed[dsType][n])
+				}
+			}
+		}
+		byKey[k] = nb
 		order = append(order, k)
 		return byKey[k]
 	}
@@ -1058,6 +1081,9 @@ func renderBlocks(blocks []block) []byte {
 		}
 		if bl.maxItems {
 			fmt.Fprintf(&b, "  max_items = %d\n", maxItems)
+		}
+		for _, f := range bl.fixed {
+			fmt.Fprintf(&b, "  %s\n", f)
 		}
 		b.WriteString("}\n\n")
 	}
@@ -1471,6 +1497,9 @@ func extract(stateData []byte, blocks []block, a Adapter, s *schema, limit map[s
 					if l.scope != nil {
 						res.Identity[l.scope.Arg] = scopeVal
 						res.ImportID = importID(s, a, l, scopeVal, id)
+						if a.ImportPath != nil {
+							res.ImportID = a.ImportPath(l.resourceType, l.scope.Arg, scopeVal, id, res.ImportID)
+						}
 					}
 					if a.ImportID != nil {
 						res.ImportID = a.ImportID(l.resourceType, item, id)

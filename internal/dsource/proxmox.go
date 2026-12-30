@@ -45,7 +45,7 @@ var Proxmox = Adapter{
 		"proxmox_backup_jobs":   {Items: "jobs"},
 	},
 	AltTypes: map[string][]string{
-		"proxmox_virtual_environment_vm":        {"proxmox_vm", "proxmox_cloned_vm", "proxmox_vm_qemu"},
+		"proxmox_virtual_environment_vm":        {"proxmox_vm", "proxmox_cloned_vm", "proxmox_vm_qemu", "proxmox_virtual_environment_cloned_vm"},
 		"proxmox_virtual_environment_container": {"proxmox_lxc"},
 	},
 	AltIdentity: func(resourceType string, item map[string]any) map[string]map[string]any {
@@ -55,7 +55,9 @@ var Proxmox = Adapter{
 			return map[string]map[string]any{
 				"proxmox_vm":        {"id": item["vm_id"]},
 				"proxmox_cloned_vm": {"id": item["vm_id"]},
-				"proxmox_vm_qemu":   {"vmid": item["vm_id"]},
+				// Deprecated name of proxmox_cloned_vm (bpg 0.127), same id.
+				"proxmox_virtual_environment_cloned_vm": {"id": item["vm_id"]},
+				"proxmox_vm_qemu":                       {"vmid": item["vm_id"]},
 			}
 		case "proxmox_virtual_environment_container":
 			return map[string]map[string]any{"proxmox_lxc": {"vmid": item["vm_id"]}}
@@ -116,6 +118,7 @@ var proxmoxGuestNodes = map[string]string{
 	"proxmox_virtual_environment_container": "node_name",
 	"proxmox_vm":                            "node_name",
 	"proxmox_cloned_vm":                     "node_name",
+	"proxmox_virtual_environment_cloned_vm": "node_name",
 	"proxmox_vm_qemu":                       "target_node",
 	"proxmox_lxc":                           "target_node",
 }
