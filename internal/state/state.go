@@ -73,11 +73,18 @@ func ParseExplicit(data []byte, source string) (Snapshot, error) {
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return Snapshot{}, &model.ResponseError{Err: errors.New("state is empty (zero bytes or only whitespace); a valid empty state is {\"version\":4,\"resources\":[]}")}
 	}
-	return ParseSnapshot(data, source)
+	return parseSnapshot(data, source, true)
 }
 
 // ParseSnapshot reads a raw state and retains its provenance.
 func ParseSnapshot(data []byte, source string) (Snapshot, error) {
+	return parseSnapshot(data, source, false)
+}
+
+// parseSnapshot: explicit also requires the shape Terraform writes (a
+// resources list, an instances list on each managed resource), so that a
+// truncated or foreign document is not read as a state without resources.
+func parseSnapshot(data []byte, source string, explicit bool) (Snapshot, error) {
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return Snapshot{Sources: []string{source}}, nil
 	}
@@ -88,10 +95,16 @@ func ParseSnapshot(data []byte, source string) (Snapshot, error) {
 	if st.Version != 4 {
 		return Snapshot{}, &model.ResponseError{Err: fmt.Errorf("unsupported state format version %d (want 4; pass raw state, not `terraform show -json`)", st.Version)}
 	}
+	if explicit && st.Resources == nil {
+		return Snapshot{}, &model.ResponseError{Err: errors.New("state has no resources list (a valid empty state is {\"version\":4,\"resources\":[]})")}
+	}
 	var out []Instance
-	for _, r := range st.Resources {
+	for i, r := range st.Resources {
 		if r.Mode != "managed" {
 			continue
+		}
+		if explicit && r.Instances == nil {
+			return Snapshot{}, &model.ResponseError{Err: fmt.Errorf("state resource #%d has no instances list", i+1)}
 		}
 		addr := r.Type + "." + r.Name
 		if r.Module != "" {
@@ -952,6 +965,14 @@ func compare(r model.Resource, in *Instance) (ok, verified bool, why string, mis
 			if strict && isRequired[k] {
 				return false, false, "its identity has no " + k, nil
 			}
+			absent++
+			missing = append(missing, k)
+			continue
+		}
+		// An empty secondary location in state (project "" for an unset
+		// provider default) is as unknown as a missing one, as it is on the
+		// live side: no conflict, no confirmation.
+		if got == "" && w != "" && !isRequired[k] && !isPrimary[k] && !model.IsComposite(src[k]) {
 			absent++
 			missing = append(missing, k)
 			continue

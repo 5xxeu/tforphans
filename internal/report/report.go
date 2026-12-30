@@ -1056,6 +1056,10 @@ func Import(w io.Writer, orphans []model.Resource, reserved map[string]bool) (in
 	}
 	var b strings.Builder
 	written := 0
+	// The next suffix to try per base name: used only grows, so a name that
+	// was taken stays taken and the search need not start over at 2 (that
+	// made N objects with one name N^2/2 lookups).
+	nextSuffix := map[string]int{}
 	for i, r := range orphans {
 		// Types and identity keys come from providers and plugins; anything
 		// that is not a plain type name is not written as configuration.
@@ -1068,8 +1072,13 @@ func Import(w io.Writer, orphans []model.Resource, reserved map[string]bool) (in
 		}
 		base := resourceName(r)
 		name := base
-		for i := 2; used[r.Type+"."+name]; i++ {
+		if used[r.Type+"."+name] {
+			baseKey := r.Type + "." + base
+			i := max(2, nextSuffix[baseKey])
+			for ; used[r.Type+"."+fmt.Sprintf("%s_%d", base, i)]; i++ {
+			}
 			name = fmt.Sprintf("%s_%d", base, i)
+			nextSuffix[baseKey] = i + 1
 		}
 		used[r.Type+"."+name] = true
 		fmt.Fprintf(&b, "import {\n  to = %s.%s\n", r.Type, name)

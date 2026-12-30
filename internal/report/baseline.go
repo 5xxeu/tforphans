@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"regexp"
+	"strings"
 
 	"github.com/5xxeu/tforphans/internal/model"
 	"github.com/5xxeu/tforphans/internal/state"
@@ -231,7 +232,14 @@ func keyFinding(r model.Resource) (findingKey, bool) {
 	default:
 		return findingKey{}, false
 	}
-	return findingKey{r.Type, identity, r.ScopeName}, true
+	// A -scan object carries its parent's ID in the identity (account_id,
+	// zone_id) or is the parent; the scope name is only the label of that
+	// parent, and renaming an account must not make every object new.
+	scope := r.ScopeName
+	if strings.HasPrefix(r.Source, "-scan ") {
+		scope = ""
+	}
+	return findingKey{r.Type, identity, scope}, true
 }
 
 // findingProviders holds the (provider family, target) pairs seen for one

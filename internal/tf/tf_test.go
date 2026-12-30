@@ -229,7 +229,7 @@ func TestParseQueryStreamUnfinished(t *testing.T) {
 	in := `{"list_start":{"address":"list.fake_thing.t","resource_type":"fake_thing"},"type":"list_start"}
 {"list_start":{"address":"list.fake_broken.b[\"k\"]","resource_type":"fake_broken"},"type":"list_start"}
 {"list_start":{"address":"list.fake_zoned.z","resource_type":"fake_zoned"},"type":"list_start"}
-{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":100},"type":"list_complete"}
+` + foundRows("list.fake_zoned.z", "fake_zoned", 100) + `{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":100},"type":"list_complete"}
 {"diagnostic":{"severity":"error","summary":"access denied","address":"list.fake_broken.b"},"type":"diagnostic"}`
 	res, fatal, err := ParseQueryStream([]byte(in), "root", noKeys, func(string) int { return 100 })
 	if err != nil || len(fatal) != 0 {
@@ -240,7 +240,7 @@ func TestParseQueryStreamUnfinished(t *testing.T) {
 	}
 	// A limit warning alone does not explain a failed run.
 	limitOnly := `{"list_start":{"address":"list.fake_zoned.z","resource_type":"fake_zoned"},"type":"list_start"}
-{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":100},"type":"list_complete"}`
+` + foundRows("list.fake_zoned.z", "fake_zoned", 100) + `{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":100},"type":"list_complete"}`
 	if res, _, _ := ParseQueryStream([]byte(limitOnly), "root", noKeys, func(string) int { return 100 }); len(res.Failed) != 1 || res.explained() {
 		t.Errorf("limit only: failed=%v explained=%v", res.Failed, res.explained())
 	}
@@ -248,7 +248,7 @@ func TestParseQueryStreamUnfinished(t *testing.T) {
 	if res, _, _ := ParseQueryStream([]byte(limitOnly), "root", noKeys, func(string) int { return 100 }); len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Message, "add limit = N to it") {
 		t.Errorf("default limit: %+v", res.Failed)
 	}
-	if res, _, _ := ParseQueryStream([]byte(strings.ReplaceAll(limitOnly, `"total":100`, `"total":50`)), "root", noKeys, func(string) int { return 50 }); len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Message, "raise limit in the list block") {
+	if res, _, _ := ParseQueryStream([]byte(strings.ReplaceAll(strings.Replace(limitOnly, foundRows("list.fake_zoned.z", "fake_zoned", 100), foundRows("list.fake_zoned.z", "fake_zoned", 50), 1), `"total":100`, `"total":50`)), "root", noKeys, func(string) int { return 50 }); len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Message, "raise limit in the list block") {
 		t.Errorf("own limit: %+v", res.Failed)
 	}
 	if res, _, _ := ParseQueryStream([]byte(stream), "root", noKeys, func(string) int { return 100 }); !res.explained() {
@@ -262,7 +262,7 @@ func TestQueryNotStarted(t *testing.T) {
 	in := `{"list_start":{"address":"list.fake_broken.b[\"k\"]","resource_type":"fake_broken"},"type":"list_start"}
 {"diagnostic":{"severity":"error","summary":"access denied","address":"list.fake_broken.b"},"type":"diagnostic"}
 {"list_start":{"address":"list.fake_zoned.z","resource_type":"fake_zoned"},"type":"list_start"}
-{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":1},"type":"list_complete"}`
+` + foundRows("list.fake_zoned.z", "fake_zoned", 1) + `{"list_complete":{"address":"list.fake_zoned.z","resource_type":"fake_zoned","total":1},"type":"list_complete"}`
 	res, _, err := ParseQueryStream([]byte(in), "root", noKeys, func(string) int { return 100 })
 	if err != nil || !res.explained() {
 		t.Fatalf("err=%v explained=%v", err, res.explained())
@@ -298,7 +298,7 @@ func TestEnviron(t *testing.T) {
 
 func TestParseQueryStreamLimit(t *testing.T) {
 	in := `{"list_start":{"address":"list.fake_thing.t","resource_type":"fake_thing"},"type":"list_start"}
-{"list_complete":{"address":"list.fake_thing.t","resource_type":"fake_thing","total":2},"type":"list_complete"}`
+` + foundRows("list.fake_thing.t", "fake_thing", 2) + `{"list_complete":{"address":"list.fake_thing.t","resource_type":"fake_thing","total":2},"type":"list_complete"}`
 	limit := func(n int) func(string) int { return func(string) int { return n } }
 	res, _, err := ParseQueryStream([]byte(in), "root", noKeys, limit(2))
 	if err != nil || len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Message, "its limit") || res.Failed[0].Type != "fake_thing" {
@@ -1261,4 +1261,14 @@ func TestOutputTooLargeErrorFixed(t *testing.T) {
 	if strings.Contains(fixed, "-max-query-size") || !strings.Contains(flag, "-max-query-size") {
 		t.Errorf("%q / %q", fixed, flag)
 	}
+}
+
+// foundRows is n list_resource_found lines for a list instance, so that a
+// synthetic stream agrees with the total of its list_complete.
+func foundRows(address, typ string, n int) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `{"list_resource_found":{"address":%q,"resource_type":%q,"identity":{"id":"%d"}},"type":"list_resource_found"}`+"\n", address, typ, i)
+	}
+	return b.String()
 }

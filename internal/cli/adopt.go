@@ -327,7 +327,19 @@ func placeOrphans(o *options, orphans []model.Resource, copies map[string][]mode
 		}
 		at := own
 		if pick != nil {
+			conflict := ""
+			for _, line := range strings.Split(r.ImportNote, "\n") {
+				if strings.HasPrefix(line, importConflictNote) {
+					conflict = line
+				}
+			}
 			r.Source, r.ListAddress, r.Provider, r.UndeclaredProvider, r.ImportNote, r.ImportID = pick.Source, pick.ListAddress, pick.Provider, pick.UndeclaredProvider, pick.ImportNote, pick.ImportID
+			if conflict != "" && !strings.Contains(r.ImportNote, conflict) {
+				if r.ImportNote != "" {
+					r.ImportNote += "\n"
+				}
+				r.ImportNote += conflict
+			}
 			at = pickDir
 		}
 		if own != "" && !slices.Contains(dirs, own) {
