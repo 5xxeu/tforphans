@@ -87,6 +87,10 @@ func referenceCompare(r model.Resource, in Instance, required, primary []string)
 			unsure = true
 			continue
 		}
+		if got == "" && want != "" && !slices.Contains(required, k) && !isPrimary {
+			unsure = true // an empty secondary location in state is unknown
+			continue
+		}
 		if got != want {
 			return false, false
 		}

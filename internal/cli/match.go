@@ -262,6 +262,20 @@ func mergeResult(kept *model.Resource, r model.Resource) {
 	if kept.TagName == "" {
 		kept.TagName = r.TagName
 	}
+	// Sources that disagree on the import ID must not make the HCL depend
+	// on the order of the results: the smaller ID is kept and the block
+	// says that the sources differ.
+	if r.ImportID != "" && kept.ImportID != "" && r.ImportID != kept.ImportID {
+		a, b := kept.ImportID, r.ImportID
+		if b < a {
+			a, b = b, a
+		}
+		kept.ImportID = a
+		if kept.ImportNote != "" {
+			kept.ImportNote += "\n"
+		}
+		kept.ImportNote += fmt.Sprintf("sources report different import IDs for this object (%q and %q): check which one is right before applying", a, b)
+	}
 	// A copy whose place is unknown or restricted must not be forgotten
 	// because the other copy came first.
 	kept.Scope = model.JoinScope(kept.Scope, r.Scope)

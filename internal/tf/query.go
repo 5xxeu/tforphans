@@ -454,6 +454,7 @@ func ParseQueryReader(r io.Reader, source string, keys KeysFunc, limitFor func(a
 	var errs []Failure
 	var started []string
 	finished := map[string]bool{}
+	seen := map[string]int{} // list_resource_found events by instance address
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -484,6 +485,13 @@ func ParseQueryReader(r io.Reader, source string, keys KeysFunc, limitFor func(a
 			c := m.ListComplete
 			finished[c.Address] = true
 			res.Done = append(res.Done, Listing{Address: c.Address, Type: c.ResourceType})
+			// Terraform reports how many results it sent; a stream with
+			// another number of objects lost or gained some, and a finished
+			// listing would then be taken for a complete one.
+			if n := seen[c.Address]; n != c.Total {
+				res.Failed = append(res.Failed, Failure{Address: c.Address, Type: c.ResourceType,
+					Message: fmt.Sprintf("reported %d results but the stream carried %d objects; the output may be damaged", c.Total, n)})
+			}
 			block, _, _ := strings.Cut(c.Address, "[")
 			switch limit := limitFor(block); {
 			case limit <= 0 && c.Total > 0:
@@ -499,6 +507,7 @@ func ParseQueryReader(r io.Reader, source string, keys KeysFunc, limitFor func(a
 			}
 		case m.ListResourceFound != nil:
 			f := m.ListResourceFound
+			seen[f.Address]++
 			block, _, _ := strings.Cut(f.Address, "[")
 			required, attribute := keys(block, f.ResourceType)
 			if len(res.Found) >= maxQueryObjects {

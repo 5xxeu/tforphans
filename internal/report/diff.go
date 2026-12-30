@@ -80,6 +80,29 @@ func CompareSnapshots(old, current Snapshot) Diff {
 			list[i].Transition = ""
 		}
 	}
+	// Deduplication left one root's copy of an object that several roots
+	// see, so the listing that found the old finding may not be among the
+	// current copies: an old finding whose key is uncertain now (same
+	// provider family) is not gone, whichever root reported it.
+	uncertain := map[findingKey][]model.Resource{}
+	for _, u := range current.Uncertain {
+		if k, ok := keyFinding(u.Resource); ok {
+			uncertain[k] = append(uncertain[k], u.Resource)
+		}
+	}
+	stillResolved := b.ResolvedFindings[:0:0]
+	for _, f := range b.ResolvedFindings {
+		k, ok := keyFinding(model.Resource{Type: f.Type, Identity: f.Identity, ImportID: f.ImportID, ScopeName: f.Scope, Source: f.Source})
+		if ok && slices.ContainsFunc(uncertain[k], func(u model.Resource) bool {
+			return model.SameProvider(f.ProviderSource, u.ProviderSource)
+		}) {
+			f.Reason, f.ReasonDetails = "now uncertain", model.Reason("scope_unverified")
+			b.UnverifiedFindings = append(b.UnverifiedFindings, f)
+			continue
+		}
+		stillResolved = append(stillResolved, f)
+	}
+	b.ResolvedFindings = stillResolved
 	d := Diff{
 		Added: []model.Resource{}, Resolved: b.ResolvedFindings, Unverified: b.UnverifiedFindings,
 		Counters: map[string]CounterChange{}, CoverageChanges: []CoverageChange{},

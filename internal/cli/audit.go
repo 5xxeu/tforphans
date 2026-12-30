@@ -657,7 +657,15 @@ func writeImports(ctx context.Context, o *options, idx *state.Index, stateDirs [
 	}
 	placeOrphans(o, orphans, out.copies, roots, sum)
 	n := len(orphans)
-	orphans = slices.DeleteFunc(orphans, func(r model.Resource) bool { return hasImport(r, imports, adoptTarget(o, r, roots)) })
+	// Only blocks of the object's type can match: index them once instead of
+	// walking all of them for each object.
+	importsByType := map[string][]tf.Import{}
+	for _, im := range imports {
+		importsByType[im.Type] = append(importsByType[im.Type], im)
+	}
+	orphans = slices.DeleteFunc(orphans, func(r model.Resource) bool {
+		return hasImport(r, importsByType[r.Type], adoptTarget(o, r, roots))
+	})
 	if n > len(orphans) {
 		fmt.Fprintf(stderr, "%d objects already have import blocks in the root modules; not written again.\n", n-len(orphans))
 	}
