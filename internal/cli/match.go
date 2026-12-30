@@ -255,6 +255,9 @@ func coverageInputs(a auditOptions, sum *report.Summary) (counting []tf.Failure,
 	return counting, skipped, checks
 }
 
+// importConflictNote starts the note of an object whose sources disagree on its import ID.
+const importConflictNote = "sources report different import IDs"
+
 // mergeResult adds what a duplicate result knows to the kept one.
 func mergeResult(kept *model.Resource, r model.Resource) {
 	// A user block without include_resource may answer first: the copy
@@ -274,7 +277,7 @@ func mergeResult(kept *model.Resource, r model.Resource) {
 		if kept.ImportNote != "" {
 			kept.ImportNote += "\n"
 		}
-		kept.ImportNote += fmt.Sprintf("sources report different import IDs for this object (%q and %q): check which one is right before applying", a, b)
+		kept.ImportNote += fmt.Sprintf(importConflictNote+" for this object (%q and %q): check which one is right before applying", a, b)
 	}
 	// A copy whose place is unknown or restricted must not be forgotten
 	// because the other copy came first.

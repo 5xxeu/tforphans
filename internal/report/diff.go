@@ -84,18 +84,29 @@ func CompareSnapshots(old, current Snapshot) Diff {
 	// see, so the listing that found the old finding may not be among the
 	// current copies: an old finding whose key is uncertain now (same
 	// provider family) is not gone, whichever root reported it.
-	uncertain := map[findingKey][]model.Resource{}
+	type families struct {
+		any      bool // a copy without provider
+		byFamily map[string]bool
+	}
+	uncertain := map[findingKey]*families{}
 	for _, u := range current.Uncertain {
 		if k, ok := keyFinding(u.Resource); ok {
-			uncertain[k] = append(uncertain[k], u.Resource)
+			f := uncertain[k]
+			if f == nil {
+				f = &families{byFamily: map[string]bool{}}
+				uncertain[k] = f
+			}
+			if u.ProviderSource == "" {
+				f.any = true
+			} else {
+				f.byFamily[model.ProviderFamily(u.ProviderSource)] = true
+			}
 		}
 	}
 	stillResolved := b.ResolvedFindings[:0:0]
 	for _, f := range b.ResolvedFindings {
 		k, ok := keyFinding(model.Resource{Type: f.Type, Identity: f.Identity, ImportID: f.ImportID, ScopeName: f.Scope, Source: f.Source})
-		if ok && slices.ContainsFunc(uncertain[k], func(u model.Resource) bool {
-			return model.SameProvider(f.ProviderSource, u.ProviderSource)
-		}) {
+		if u := uncertain[k]; ok && u != nil && (u.any || f.ProviderSource == "" || u.byFamily[model.ProviderFamily(f.ProviderSource)]) {
 			f.Reason, f.ReasonDetails = "now uncertain", model.Reason("scope_unverified")
 			b.UnverifiedFindings = append(b.UnverifiedFindings, f)
 			continue
