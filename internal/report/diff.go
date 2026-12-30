@@ -83,7 +83,9 @@ func CompareSnapshots(old, current Snapshot) Diff {
 	// Deduplication left one root's copy of an object that several roots
 	// see, so the listing that found the old finding may not be among the
 	// current copies: an old finding whose key is uncertain now (same
-	// provider family) is not gone, whichever root reported it.
+	// provider family) is not gone, whichever root reported it. A key with an
+	// empty location value (project "") can match another project's object:
+	// that errs towards unverified, never towards resolved, and is kept.
 	type families struct {
 		any      bool // a copy without provider
 		byFamily map[string]bool

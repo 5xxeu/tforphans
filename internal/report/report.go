@@ -235,7 +235,13 @@ func (rule ignoreRule) matchConds(r model.Resource) bool {
 type UnreadState struct {
 	Root  string `json:"root"`
 	Error string `json:"error"`
+	// ReasonCode is set when tforphans itself explains why nothing was read
+	// ("no_roots_found"); empty for errors reported by terraform or a backend.
+	ReasonCode string `json:"reason_code,omitempty"`
 }
+
+// NoRootsFound is the ReasonCode of a -state-roots tree without any root.
+const NoRootsFound = "no_roots_found"
 
 // NewUnreadState keeps the telling line of err: terraform's "Error: ..."
 // line when there is one, else the first.

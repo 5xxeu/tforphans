@@ -610,3 +610,21 @@ func BenchmarkDuplicates(b *testing.B) {
 		})
 	}
 }
+
+func TestParseSnapshotModuleIndexKeys(t *testing.T) {
+	raw := `{"version":4,"resources":[
+	 {"module":"module.net[\"eu\"]","mode":"managed","type":"aws_vpc","name":"main","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"index_key":0,"attributes":{"id":"a"}},{"index_key":"k","attributes":{"id":"b"}}]},
+	 {"module":"module.a[1].module.b","mode":"managed","type":"aws_vpc","name":"x","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"c"}}]}]}`
+	snap, err := ParseSnapshot([]byte(raw), "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, in := range snap.Instances {
+		got = append(got, in.Address)
+	}
+	want := []string{`module.net["eu"].aws_vpc.main[0]`, `module.net["eu"].aws_vpc.main["k"]`, `module.a[1].module.b.aws_vpc.x`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("addresses %q, want %q", got, want)
+	}
+}

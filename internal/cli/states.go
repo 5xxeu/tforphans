@@ -281,7 +281,7 @@ func discoverStateRoots(o *options, sum *report.Summary) ([]string, error) {
 		// checkout, a missing Terragrunt flag) must not look like states
 		// that were all read: no_roots_found keeps the coverage incomplete.
 		if len(found) == 0 && len(unread) == 0 && len(parents) == 0 {
-			sum.UnreadStates = append(sum.UnreadStates, report.UnreadState{Root: tree,
+			sum.UnreadStates = append(sum.UnreadStates, report.UnreadState{Root: tree, ReasonCode: report.NoRootsFound,
 				Error: "no_roots_found: no Terraform root (a directory with .tf files) under -state-roots " + tree + "; an empty checkout, or Terragrunt units without -terragrunt?"})
 		}
 		for _, d := range found {
