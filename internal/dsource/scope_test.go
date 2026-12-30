@@ -3,6 +3,8 @@ package dsource
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -52,4 +54,27 @@ func mustState(t testing.TB, raw []byte) *dataState {
 		t.Fatal(err)
 	}
 	return st
+}
+
+func TestDecodeDataStateEmpty(t *testing.T) {
+	if st, err := decodeDataState(nil); err != nil || len(st.Resources) != 0 {
+		t.Fatalf("nil (no read ran): %v, %v", st, err)
+	}
+	if _, err := decodeDataState([]byte{}); err == nil {
+		t.Fatal("a state file that was read but is empty must be an error")
+	}
+}
+
+func TestReadStateEmptyFileIsNotNil(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "terraform.tfstate")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := readState(p, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeDataState(data); err == nil {
+		t.Fatalf("an empty state file (%#v) was accepted", data)
+	}
 }

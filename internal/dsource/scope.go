@@ -23,11 +23,12 @@ type dataState struct {
 	} `json:"resources"`
 }
 
-// decodeDataState parses the state of a data source read; empty data is an
-// empty document.
+// decodeDataState parses the state of a data source read. nil means no read
+// ran (no blocks) and is an empty document; a file that was read but is
+// empty is damaged output and an error.
 func decodeDataState(stateData []byte) (*dataState, error) {
 	var st dataState
-	if len(stateData) == 0 {
+	if stateData == nil {
 		return &st, nil
 	}
 	if err := model.DecodeJSON(stateData, &st); err != nil {
