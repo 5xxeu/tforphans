@@ -87,3 +87,15 @@ func TestAuditJunosAmbiguousConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyTreeReasonCode(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("empty", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	run(context.Background(), []string{"-state-roots", "empty", "-no-config", "-no-query", "-format", "json", "-plugin", `printf '%s\n' '{"done":true}'`}, &out, &diag)
+	if !strings.Contains(out.String(), `"reason_code": "no_roots_found"`) {
+		t.Fatalf("no reason_code in report:\n%s\n%s", out.String(), diag.String())
+	}
+}

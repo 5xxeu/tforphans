@@ -30,7 +30,7 @@ left out, so a consumer can read every key without checking for it.
   `api_not_enabled`, `strict_ignored`, `duplicate_ownership`,
   `possible_duplicate_ownership`, `duplicate_in_state`), `complete`,
   `states_complete`, `discovery_complete`, `coverage_level`, `unread_states`
-  (`[{root, error}]`), `failed_sources` (`[{source, error, category}]`: a root,
+  (`[{root, error, reason_code}]`; `reason_code` is `no_roots_found` for a `-state-roots` tree without any root and absent otherwise), `failed_sources` (`[{source, error, category}]`: a root,
   `-scan NAME` or `pluginN` that failed as a whole, with the `category`
   of the cause the failed queries use (`other` when none fits); the run exits 1 and
   its `listings` are marked incomplete; this includes a plugin that
