@@ -628,3 +628,69 @@ func TestParseSnapshotModuleIndexKeys(t *testing.T) {
 		t.Fatalf("addresses %q, want %q", got, want)
 	}
 }
+
+// State without identity tells objects with one id apart by account or zone.
+func TestOwnershipScopeAttributes(t *testing.T) {
+	script := func(addr, key, scope string) Instance {
+		in := ownershipInstance(addr, nil)
+		in.Type, in.Provider = "cloudflare_workers_script", "cloudflare"
+		in.Attributes = map[string]any{"id": "api"}
+		if key != "" {
+			in.Attributes[key] = scope
+		}
+		return in
+	}
+	for _, c := range []struct {
+		name   string
+		states [][]Instance
+		owners []int // owners of each reported object
+	}{
+		{"other account", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "account_id", "2")}}, nil},
+		{"other zone", [][]Instance{{script("a.x", "zone_id", "1")}, {script("b.x", "zone_id", "2")}}, nil},
+		{"other account in one state", [][]Instance{{script("a.x", "account_id", "1"), script("a.y", "account_id", "2")}}, nil},
+		{"same account", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "account_id", "1")}}, []int{2}},
+		{"account unknown", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "", "")}}, []int{2}},
+		{"account against zone", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "zone_id", "1")}}, []int{2}},
+		{"two accounts twice", [][]Instance{
+			{script("a.x", "account_id", "1"), script("a.y", "account_id", "2")},
+			{script("b.x", "account_id", "1"), script("b.y", "account_id", "2")},
+		}, []int{2, 2}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ix := NewIndex()
+			for i, instances := range c.states {
+				name := fmt.Sprint("s", i)
+				ix.AddSnapshots([]Snapshot{ownershipSnapshot(name, name, 1, instances...)})
+			}
+			own, within := ix.Duplicates()
+			var owners []int
+			for _, d := range append(own, within...) {
+				owners = append(owners, len(d.Owners))
+			}
+			if !slices.Equal(owners, c.owners) {
+				t.Fatalf("owners = %v, want %v: %+v %+v", owners, c.owners, own, within)
+			}
+		})
+	}
+}
+
+// One name in thousands of zones must not turn into pairwise work.
+func TestOwnershipScopeScales(t *testing.T) {
+	const n = 50000
+	instances := make([]Instance, n)
+	for i := range instances {
+		in := ownershipInstance(fmt.Sprintf("a.x[%d]", i), nil)
+		in.Attributes = map[string]any{"id": "api", "zone_id": fmt.Sprint(i)}
+		instances[i] = in
+	}
+	ix := NewIndex()
+	ix.AddSnapshots([]Snapshot{ownershipSnapshot("a", "a", 1, instances[:n/2]...), ownershipSnapshot("b", "b", 1, instances[n/2:]...)})
+	start := time.Now()
+	own, within := ix.Duplicates()
+	if d := time.Since(start); d > 30*time.Second { // a guard against quadratic work
+		t.Errorf("%d instances took %s", n, d)
+	}
+	if len(own)+len(within) != 0 {
+		t.Fatalf("objects of different zones: %d ownership, %d within", len(own), len(within))
+	}
+}
