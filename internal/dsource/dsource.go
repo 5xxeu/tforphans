@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/5xxeu/tforphans/internal/glob"
 	"github.com/5xxeu/tforphans/internal/model"
@@ -187,6 +188,9 @@ type Options struct {
 	AllowUnpinned bool
 	// Progress, when set, receives notes about long extra work.
 	Progress func(string)
+	// Status, when set, receives a line on how far the reads are, every
+	// statusInterval of a long terraform run.
+	Status func(string)
 	// Scope limits the scan, by scope argument (zone_id), to these parent
 	// IDs or names; an argument given with no values reads none of its
 	// scope. Parent objects themselves (zones) are limited the same way.
@@ -282,6 +286,12 @@ func Run(ctx context.Context, a Adapter, opt Options) (*Result, error) {
 	res.Skipped = append(res.Skipped, skipped...)
 	blocks := all
 	statePath := filepath.Join(dir, "terraform.tfstate")
+	// One timer for all the runs of the scan: each may be shorter than the
+	// interval while the scan as a whole is long.
+	var reads *readCounter
+	stopStatus := func() {}
+	defer func() { stopStatus() }()
+	started := time.Now()
 	apply := func(blocks []block) (out, stderr []byte, runErr, err error) {
 		if err := os.WriteFile(filepath.Join(dir, "main.tf"), renderBlocks(blocks), 0o644); err != nil {
 			return nil, nil, nil, err
@@ -290,7 +300,18 @@ func Run(ctx context.Context, a Adapter, opt Options) (*Result, error) {
 		if err := os.Remove(statePath); err != nil && !os.IsNotExist(err) {
 			return nil, nil, nil, err
 		}
-		out, stderr, runErr = r.ExecLimited(ctx, opt.MaxOutputSize, "apply", "-refresh-only", "-auto-approve", "-input=false", "-no-color", "-json", "-lock=false")
+		run := r
+		if opt.Status != nil {
+			if reads == nil {
+				reads = newReadCounter()
+				stopStatus = reads.report(statusInterval, func(line string) {
+					opt.Status(fmt.Sprintf("-scan %s: %s, %s elapsed", a.Name, line, time.Since(started).Round(time.Second)))
+				})
+			}
+			reads.run(len(blocks))
+			run.Tap = reads
+		}
+		out, stderr, runErr = run.ExecLimited(ctx, opt.MaxOutputSize, "apply", "-refresh-only", "-auto-approve", "-input=false", "-no-color", "-json", "-lock=false")
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err()
 		}

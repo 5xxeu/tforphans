@@ -227,7 +227,11 @@ Before the slow part,
 a `plan:` line says what the run checks: which roots are queried, how many
 states are read, what is scanned and with which scope. On a terminal,
 progress lines follow (each root's state read, each root queried, each
-`-scan`), so that a long run does not look hung; `-quiet` turns them off,
+`-scan`), so that a long run does not look hung; a `-scan` that runs longer
+also says every 30 seconds how many reads are done and how many of its data
+sources have started (a data source read per zone or account has as many
+reads as there are zones, so the total of reads is not known ahead). `-quiet`
+turns them off,
 and they are not printed when stderr is not a terminal (CI logs).
 
 ## Baselines in CI

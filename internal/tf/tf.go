@@ -44,6 +44,9 @@ type Runner struct {
 	MaxStateSize int64
 	// MaxQuerySize bounds terraform query output; zero uses the default.
 	MaxQuerySize int64
+	// Tap, when set, is given the output of ExecLimited as it arrives.
+	// Its Write must not fail or block.
+	Tap io.Writer
 }
 
 // versionOverride relaxes required_version; override files replace the
@@ -128,6 +131,9 @@ func (r Runner) runLimited(ctx context.Context, maxSize int64, args ...string) (
 	}
 	var out []byte
 	stderr, err := r.stream(ctx, func(pipe io.Reader) error {
+		if r.Tap != nil {
+			pipe = io.TeeReader(pipe, r.Tap)
+		}
 		data, readErr := state.ReadLimited(pipe, maxSize)
 		if readErr == nil {
 			out = data

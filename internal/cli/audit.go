@@ -230,6 +230,11 @@ func runScans(ctx context.Context, o *options, idx *state.Index, stateDirs []str
 	if !o.quiet {
 		progress = func(msg string) { fmt.Fprintln(stderr, "note:", msg) }
 	}
+	// Periodic lines are step lines: on a terminal only.
+	var status func(string)
+	if o.run.steps != nil {
+		status = func(msg string) { o.stepf("%s", msg) }
+	}
 	var live []model.Resource
 	for _, name := range o.src.scans {
 		a := sources[name]
@@ -245,6 +250,7 @@ func runScans(ctx context.Context, o *options, idx *state.Index, stateDirs []str
 				Exclude:       o.src.exclude,
 				AllowUnpinned: o.src.allowUnpinned,
 				Progress:      progress,
+				Status:        status,
 				Scope:         scope,
 				MaxOutputSize: o.src.maxQuerySize,
 				MaxStateSize:  o.src.maxStateSize,
