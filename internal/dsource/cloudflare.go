@@ -104,6 +104,7 @@ var cloudflareManagedRulesets = map[string]bool{
 // fields users cannot set (a field a user can set, such as a name or the
 // default-network flag, would let a hand-made object hide): Cloudflare's
 // managed rulesets, Universal SSL packs (only "advanced" can be ordered),
+// packs of uploaded certificates (they are cloudflare_custom_ssl),
 // managed Gateway certificates, records owned by other objects, built-in
 // DLP entries, the resource library catalog, and singletons that have
 // resources of their own.
@@ -117,7 +118,12 @@ func cloudflareKeep(resourceType string, item map[string]any) bool {
 		id, _ := item["id"].(string)
 		return !(item["kind"] == "managed" && cloudflareManagedRulesets[id])
 	case "cloudflare_certificate_pack":
-		return item["type"] != "universal"
+		// An uploaded certificate is also a pack with the same id; it is
+		// listed as cloudflare_custom_ssl.
+		switch item["type"] {
+		case "universal", "sni_custom", "legacy_custom":
+			return false
+		}
 	case "cloudflare_zero_trust_gateway_certificate":
 		return item["type"] != "gateway_managed"
 	case "cloudflare_zero_trust_dlp_custom_entry":

@@ -113,7 +113,36 @@ func objectKey(in Instance) (string, string) {
 		}
 		return "identity", canonical(in.Identity)
 	}
+	if scope := scopeValues(in); len(scope) > 0 {
+		return "id", canonical([]any{objectID(in), scope})
+	}
 	return "id", canonical(objectID(in))
+}
+
+// scopeAttributes name the account or zone an object lives in. Without
+// identity they tell objects apart: an id such as a Worker's name repeats
+// across accounts.
+var scopeAttributes = []string{"account_id", "zone_id"}
+
+func scopeValues(in Instance) map[string]any {
+	values := map[string]any{}
+	for _, k := range scopeAttributes {
+		if v := in.Attributes[k]; knownValue(v) {
+			values[k] = v
+		}
+	}
+	return values
+}
+
+// scopeConflict reports a scope attribute known on both sides and different.
+func scopeConflict(a, b Instance) bool {
+	other := scopeValues(b)
+	for k, v := range scopeValues(a) {
+		if w, ok := other[k]; ok && canonical(v) != canonical(w) {
+			return true
+		}
+	}
+	return false
 }
 
 // objectID is the id that names the remote object: for types whose id repeats
@@ -527,6 +556,9 @@ func objectEquality(a, b stateObject) (bool, string) {
 		return false, ""
 	}
 	if len(a.instance.Identity) == 0 || len(b.instance.Identity) == 0 {
+		if scopeConflict(a.instance, b.instance) {
+			return false, "no_identity"
+		}
 		for id := range a.legacyIDs {
 			if _, ok := b.legacyIDs[id]; ok {
 				return true, "no_identity"

@@ -628,3 +628,47 @@ func TestParseSnapshotModuleIndexKeys(t *testing.T) {
 		t.Fatalf("addresses %q, want %q", got, want)
 	}
 }
+
+// State without identity tells objects with one id apart by account or zone.
+func TestOwnershipScopeAttributes(t *testing.T) {
+	script := func(addr, key, scope string) Instance {
+		in := ownershipInstance(addr, nil)
+		in.Type, in.Provider = "cloudflare_workers_script", "cloudflare"
+		in.Attributes = map[string]any{"id": "api"}
+		if key != "" {
+			in.Attributes[key] = scope
+		}
+		return in
+	}
+	for _, c := range []struct {
+		name   string
+		states [][]Instance
+		owners []int // owners of each reported object
+	}{
+		{"other account", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "account_id", "2")}}, nil},
+		{"other zone", [][]Instance{{script("a.x", "zone_id", "1")}, {script("b.x", "zone_id", "2")}}, nil},
+		{"other account in one state", [][]Instance{{script("a.x", "account_id", "1"), script("a.y", "account_id", "2")}}, nil},
+		{"same account", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "account_id", "1")}}, []int{2}},
+		{"account unknown", [][]Instance{{script("a.x", "account_id", "1")}, {script("b.x", "", "")}}, []int{2}},
+		{"two accounts twice", [][]Instance{
+			{script("a.x", "account_id", "1"), script("a.y", "account_id", "2")},
+			{script("b.x", "account_id", "1"), script("b.y", "account_id", "2")},
+		}, []int{2, 2}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ix := NewIndex()
+			for i, instances := range c.states {
+				name := fmt.Sprint("s", i)
+				ix.AddSnapshots([]Snapshot{ownershipSnapshot(name, name, 1, instances...)})
+			}
+			own, within := ix.Duplicates()
+			var owners []int
+			for _, d := range append(own, within...) {
+				owners = append(owners, len(d.Owners))
+			}
+			if !slices.Equal(owners, c.owners) {
+				t.Fatalf("owners = %v, want %v: %+v %+v", owners, c.owners, own, within)
+			}
+		})
+	}
+}

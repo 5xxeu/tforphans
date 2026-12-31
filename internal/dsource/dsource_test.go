@@ -302,6 +302,8 @@ func TestCloudflareKeep(t *testing.T) {
 		{"cloudflare_ruleset", map[string]any{"kind": "managed", "id": "0000000000000000000000000000beef"}, true}, // user-made "managed"
 		{"cloudflare_ruleset", map[string]any{"kind": "zone"}, true},
 		{"cloudflare_certificate_pack", map[string]any{"type": "universal"}, false},
+		{"cloudflare_certificate_pack", map[string]any{"type": "sni_custom"}, false},
+		{"cloudflare_certificate_pack", map[string]any{"type": "legacy_custom"}, false},
 		{"cloudflare_certificate_pack", map[string]any{"type": "advanced"}, true},
 		// User-settable fields never hide an object.
 		{"cloudflare_zero_trust_tunnel_cloudflared_virtual_network", map[string]any{"is_default_network": true}, true},

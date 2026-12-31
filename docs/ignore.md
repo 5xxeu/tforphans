@@ -79,8 +79,10 @@ uploaded certificate packs, DNS record types) are counted per kind, and the
 line names it, such as `cloudflare_certificate_pack zone_id=<id>
 attr.type=advanced`, so that it does not hide a later object of another
 kind there. It does hide later objects of that kind, so add it only when
-they are expected. Only `universal` certificate packs are dropped on their
-own: for advanced packs, neither the type nor the certificate authority nor
+they are expected. `-scan` drops `universal` certificate packs on its own,
+and the packs of uploaded certificates (`sni_custom`, `legacy_custom`), which
+are reported as `cloudflare_custom_ssl` (so `-types
+cloudflare_certificate_pack` alone does not show them). For advanced packs, neither the type nor the certificate authority nor
 the validation method tells one a tool ordered from one a Terraform root
 should manage.
 

@@ -48,7 +48,9 @@
   A partial match requires at least one equal known identity value and exactly
   one compatible grouped object for the less complete identity; ambiguous
   identities and identities with no known values do not match. Equal legacy IDs
-  are only possible ownership (`no_identity`) because scope may be absent.
+  are only possible ownership (`no_identity`) because scope may be absent;
+  they are not reported when `account_id` or `zone_id` is known on both sides
+  and differs.
   Unknown lineage takes precedence (`lineage_unknown`); `-refresh` uses show
   JSON, which has no lineage or serial, so refreshed ownership is possible.
 - Resources from hashicorp/null, random, time, local, tls, archive, external,
