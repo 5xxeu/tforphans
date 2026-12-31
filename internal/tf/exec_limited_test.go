@@ -26,6 +26,12 @@ func TestExecLimited(t *testing.T) {
 	if err != nil || len(out) != 5000 {
 		t.Fatalf("within limit: %d bytes, %v", len(out), err)
 	}
+	var tap strings.Builder
+	r.Tap = &tap
+	out, _, err = r.ExecLimited(context.Background(), 10000, "apply")
+	if err != nil || tap.String() != string(out) {
+		t.Fatalf("tap: %d of %d bytes, %v", tap.Len(), len(out), err)
+	}
 	_, _, err = r.ExecLimited(context.Background(), 1000, "apply")
 	if err == nil || !strings.Contains(err.Error(), "-max-query-size") {
 		t.Fatalf("above limit: %v", err)
