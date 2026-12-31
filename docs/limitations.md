@@ -56,5 +56,9 @@
 - Resources from hashicorp/null, random, time, local, tls, archive, external,
   http and cloudinit, and built-in `terraform_data`, are excluded from
   ownership checks: equal IDs need not represent a shared remote object.
+- `-scan cloudflare` leaves out the managed rulesets Cloudflare's own tests
+  create (`rulesets-<colo>-production-<hex>-pytest-<random>`), which appear
+  in every zone for a few minutes. A user's ruleset given such a name and
+  kind `managed` is left out too.
 
 [Back to the README](../README.md) · [All guides](README.md)

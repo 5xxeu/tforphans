@@ -301,6 +301,10 @@ func TestCloudflareKeep(t *testing.T) {
 		{"cloudflare_ruleset", map[string]any{"kind": "managed", "id": "77454fe2d30c4220b5701f6fdfb893ba"}, false},
 		{"cloudflare_ruleset", map[string]any{"kind": "managed", "id": "0000000000000000000000000000beef"}, true}, // user-made "managed"
 		{"cloudflare_ruleset", map[string]any{"kind": "zone"}, true},
+		{"cloudflare_ruleset", map[string]any{"kind": "managed", "name": "rulesets-ams-production-f5883d0a2de6c9cf50c48f94115c40d3-pytest-2ThKsHu3gCclpdNalvK9jPc6imuqhllx"}, false},
+		// The name alone or a part of the pattern hides nothing.
+		{"cloudflare_ruleset", map[string]any{"kind": "zone", "name": "rulesets-ams-production-f5883d0a2de6c9cf50c48f94115c40d3-pytest-2ThKsHu3gCclpdNalvK9jPc6imuqhllx"}, true},
+		{"cloudflare_ruleset", map[string]any{"kind": "managed", "name": "rulesets-ams-production-mine"}, true},
 		{"cloudflare_certificate_pack", map[string]any{"type": "universal"}, false},
 		{"cloudflare_certificate_pack", map[string]any{"type": "sni_custom"}, false},
 		{"cloudflare_certificate_pack", map[string]any{"type": "legacy_custom"}, false},
