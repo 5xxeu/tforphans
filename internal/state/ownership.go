@@ -122,7 +122,7 @@ func objectKey(in Instance) (string, string) {
 // scopeAttributes name the account or zone an object lives in. Without
 // identity they tell objects apart: an id such as a Worker's name repeats
 // across accounts.
-var scopeAttributes = []string{"account_id", "zone_id"}
+var scopeAttributes = [2]string{"account_id", "zone_id"}
 
 func scopeValues(in Instance) map[string]any {
 	values := map[string]any{}
@@ -143,6 +143,54 @@ func scopeConflict(a, b Instance) bool {
 		}
 	}
 	return false
+}
+
+// legacyKey indexes legacy IDs together with the scope, so that equal ids in
+// many accounts or zones are never compared pairwise.
+type legacyKey struct {
+	typ, id string
+	scope   [2]string // by scopeAttributes: a value, "" unknown or anyScope
+}
+
+// anyScope is the index entry of every value; canonical JSON never equals it.
+const anyScope = "*"
+
+// legacyKeys returns the keys an object is stored under: for each scope
+// attribute its own value and anyScope.
+func legacyKeys(typ, id string, in Instance) []legacyKey {
+	return scopeKeys(typ, id, in, func(value string) []string { return []string{value, anyScope} })
+}
+
+// compatibleKeys returns the keys holding the objects without a scope
+// conflict with in: its value or an unknown one, or any when it has none.
+// No object is under two of them.
+func compatibleKeys(typ, id string, in Instance) []legacyKey {
+	return scopeKeys(typ, id, in, func(value string) []string {
+		if value == "" {
+			return []string{anyScope}
+		}
+		return []string{value, ""}
+	})
+}
+
+func scopeKeys(typ, id string, in Instance, choose func(string) []string) []legacyKey {
+	values := scopeValues(in)
+	keys := []legacyKey{{typ: typ, id: id}}
+	for dim, name := range scopeAttributes {
+		value := ""
+		if v, ok := values[name]; ok {
+			value = canonical(v)
+		}
+		var next []legacyKey
+		for _, key := range keys {
+			for _, choice := range choose(value) {
+				key.scope[dim] = choice
+				next = append(next, key)
+			}
+		}
+		keys = next
+	}
+	return keys
 }
 
 // objectID is the id that names the remote object: for types whose id repeats
@@ -402,15 +450,16 @@ func (ix *Index) Duplicates() (ownership, inState []Duplicate) {
 	// A shared account or region alone must not force a scan of every ID.
 	groups := map[string]map[string]*identityGroup{}
 	groupsByKey := map[string]map[string][]*identityGroup{}
-	byID := map[identityValue][]int{}
-	legacyID := map[identityValue][]int{}
+	byID := map[legacyKey][]int{}
+	legacyID := map[legacyKey][]int{}
 	for i, o := range objects {
 		typ := o.instance.Type
 		for id := range o.legacyIDs {
-			key := identityValue{typ, id}
-			byID[key] = append(byID[key], i)
-			if len(o.instance.Identity) == 0 {
-				legacyID[key] = append(legacyID[key], i)
+			for _, key := range legacyKeys(typ, id, o.instance) {
+				byID[key] = append(byID[key], i)
+				if len(o.instance.Identity) == 0 {
+					legacyID[key] = append(legacyID[key], i)
+				}
 			}
 		}
 		if len(o.instance.Identity) == 0 {
@@ -481,14 +530,15 @@ func (ix *Index) Duplicates() (ownership, inState []Duplicate) {
 			}
 		}
 		for id := range o.legacyIDs {
-			key := identityValue{o.instance.Type, id}
-			bucket := legacyID[key]
-			if len(o.instance.Identity) == 0 {
-				bucket = byID[key]
-			}
-			for _, j := range bucket {
-				if j > i && (len(o.instance.Identity) == 0 || len(objects[j].instance.Identity) == 0) {
-					candidates[j] = true
+			for _, key := range compatibleKeys(o.instance.Type, id, o.instance) {
+				bucket := legacyID[key]
+				if len(o.instance.Identity) == 0 {
+					bucket = byID[key]
+				}
+				for _, j := range bucket {
+					if j > i && (len(o.instance.Identity) == 0 || len(objects[j].instance.Identity) == 0) {
+						candidates[j] = true
+					}
 				}
 			}
 		}
