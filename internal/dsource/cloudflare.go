@@ -2,6 +2,7 @@ package dsource
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -100,6 +101,11 @@ var cloudflareManagedRulesets = map[string]bool{
 	"70339d97bdb34195bbf054b1ebe81f76": true, // Cloudflare Normalization Ruleset
 }
 
+// cloudflareTestRuleset is the name of the rulesets Cloudflare's own tests
+// create: managed, listed in every zone for a few minutes, under new IDs
+// each time, so no list of IDs can cover them.
+var cloudflareTestRuleset = regexp.MustCompile(`^rulesets-[a-z]{3}-production-[0-9a-f]{32}-pytest-[A-Za-z0-9]{32}$`)
+
 // cloudflareKeep drops objects Cloudflare creates and owns, judged only by
 // fields users cannot set (a field a user can set, such as a name or the
 // default-network flag, would let a hand-made object hide): Cloudflare's
@@ -116,7 +122,8 @@ func cloudflareKeep(resourceType string, item map[string]any) bool {
 		return item["deleted_at"] == nil
 	case "cloudflare_ruleset":
 		id, _ := item["id"].(string)
-		return !(item["kind"] == "managed" && cloudflareManagedRulesets[id])
+		name, _ := item["name"].(string)
+		return !(item["kind"] == "managed" && (cloudflareManagedRulesets[id] || cloudflareTestRuleset.MatchString(name)))
 	case "cloudflare_certificate_pack":
 		// An uploaded certificate is also a pack with the same id; it is
 		// listed as cloudflare_custom_ssl.
